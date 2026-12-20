@@ -119,6 +119,84 @@ function getPlanView(plan, usage, now = new Date()) {
 }
 
 /* ============================================================
+   Plan storage & UI state (browser only)
+   ============================================================ */
+
+// shortcut: plan and usage live only in this browser's localStorage, swap for accounts + server payments when Pro is real
+let memoryPlan = "free";
+let memoryUsage = null;
+
+function readPlan() {
+  try {
+    return normalizePlan(localStorage.getItem(PLAN_KEY));
+  } catch {
+    return memoryPlan;
+  }
+}
+
+function writePlan(plan) {
+  const next = normalizePlan(plan);
+  memoryPlan = next;
+  try {
+    localStorage.setItem(PLAN_KEY, next);
+  } catch {
+    // Storage blocked: this session keeps using the in-memory plan
+  }
+}
+
+function readUsage() {
+  try {
+    const raw = localStorage.getItem(USAGE_KEY);
+    memoryUsage = raw;
+    return raw;
+  } catch {
+    return memoryUsage;
+  }
+}
+
+function writeUsage(usage) {
+  const raw = JSON.stringify(usage);
+  memoryUsage = raw;
+  try {
+    localStorage.setItem(USAGE_KEY, raw);
+  } catch {
+    // Storage blocked: this session keeps using the in-memory usage
+  }
+}
+
+function renderPlanUI() {
+  const view = getPlanView(readPlan(), readUsage());
+  if (elements.planStatus) elements.planStatus.textContent = view.planLine;
+  if (elements.pricingStatus) elements.pricingStatus.textContent = view.pricingStatus;
+  [elements.upgradeMonthly, elements.upgradeYearly].forEach((btn) => {
+    if (!btn) return;
+    btn.disabled = view.upgradeDisabled;
+    btn.textContent = view.upgradeLabel;
+  });
+  if (elements.downgradeBtn) elements.downgradeBtn.hidden = view.downgradeHidden;
+  if (!view.quotaExhausted && elements.quotaNotice) elements.quotaNotice.hidden = true;
+}
+
+function showQuotaNotice() {
+  if (!elements.quotaNotice) return;
+  elements.quotaNotice.hidden = false;
+  elements.quotaNotice.focus();
+}
+
+function handleUpgrade(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  writePlan("pro");
+  renderPlanUI();
+  scrollToElement(document.getElementById("scan"), "start");
+  if (elements.websiteUrl) elements.websiteUrl.focus({ preventScroll: true });
+}
+
+function handleDowngrade() {
+  writePlan("free");
+  renderPlanUI();
+}
+
+/* ============================================================
    UI Elements & State
    ============================================================ */
 
@@ -137,6 +215,12 @@ const elements = typeof document !== "undefined" ? {
   scanProgress: document.getElementById("scan-progress"),
   scanStep: document.getElementById("scan-step"),
   rescan: document.getElementById("rescan"),
+  planStatus: document.getElementById("plan-status"),
+  quotaNotice: document.getElementById("quota-notice"),
+  pricingStatus: document.getElementById("pricing-status"),
+  downgradeBtn: document.getElementById("downgrade-btn"),
+  upgradeMonthly: document.getElementById("upgrade-monthly"),
+  upgradeYearly: document.getElementById("upgrade-yearly"),
   themeToggle: document.getElementById("theme-toggle"),
   themeMeta: document.querySelector('meta[name="theme-color"]'),
 
@@ -866,6 +950,15 @@ function handleScanSubmit(event) {
   }
   setFieldError("");
 
+  const allowance = getScanAllowance(readPlan(), readUsage());
+  if (!allowance.allowed) {
+    renderPlanUI();
+    showQuotaNotice();
+    return;
+  }
+  writeUsage(recordScanUsage(readUsage()));
+  renderPlanUI();
+
   const parsedPages = parseInt(elements.maxPages.value, 10);
   const maxPages = Number.isFinite(parsedPages) ? Math.min(10, Math.max(1, parsedPages)) : 3;
   const depth = elements.scanDepth.value;
@@ -945,6 +1038,12 @@ function init() {
 
   // "Run another scan" button in the results
   if (elements.rescan) elements.rescan.addEventListener("click", handleRescan);
+
+  // Demo Pro: upgrade/downgrade buttons and plan status
+  if (elements.upgradeMonthly) elements.upgradeMonthly.addEventListener("click", handleUpgrade);
+  if (elements.upgradeYearly) elements.upgradeYearly.addEventListener("click", handleUpgrade);
+  if (elements.downgradeBtn) elements.downgradeBtn.addEventListener("click", handleDowngrade);
+  renderPlanUI();
 
   // Theme: sync button label/meta with the no-flash value set in <head>
   applyTheme(getCurrentTheme());

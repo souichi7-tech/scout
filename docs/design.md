@@ -63,13 +63,16 @@ Success: a visitor can enter a URL and get a clear report in under a minute, wit
 ### Page Flow
 
 ```
-1. Hero section: headline + URL input + "Scan My Website" button
-2. User enters URL, clicks scan
-3. Simulated scan (1.5-2.5s delay)
-4. Results displayed: 
-   - If clean: "Great news! No issues found" + encouragement
-   - If issues: List of findings + one-line fix suggestion + "See fix guide" link
-5. User clicks "Run another scan" or "Upgrade to Pro"
+1. Hero section: headline + "Scan My Website" + trust row
+2. How Scout works: what we check / what we DON'T do
+3. Scan form: URL, max pages, depth, Scan Website, plan line
+4. Simulated scan (1.5-2.5s delay)
+5. Results displayed:
+   - If clean: "Your site looks clean!" + encouragement
+   - If issues: findings list + expandable fix guides
+6. Pricing section: Free, Pro Monthly, Pro Yearly (Demo) + plan status
+7. Enterprise section: Custom pricing + Contact us (email link)
+8. Bottom CTA band → footer
 ```
 
 ### Key Screens
@@ -141,6 +144,17 @@ Results display shows severity counts (high/medium/low) and per-finding fix guid
 - **Tokens**: `:root` holds light values; `[data-theme="dark"]` overrides palette and semantic tokens (glass, header, inputs, item surfaces, tint, glows, shadows, select arrow, focus/error rings) and sets `color-scheme: light | dark`
 - **Dark palette**: deep navy `#0B1220` page with translucent slate-blue glass (`rgba(22,33,58,…)`), `#E2E8F0` ink, `#94A3B8` muted, `#93C5FD` primary text/icons, orange `#FB923C` CTA with dark text, `#FDBA74` warning text, `#F87171` errors
 - **Tests**: `tests/page.test.mjs` checks the toggle id, `data-theme`, `scout-theme`, the dark-theme CSS block, error summary, glass/scroll-padding styles and absence of emoji icons
+
+### Pricing, Demo Pro, and Enterprise (2026-12-20)
+
+- **Pricing section** (`#pricing`, after results, before Enterprise): heading "Pick the plan that fits your site" and three separate glass cards (no billing toggle): **Free** ($0, 1 scan per month, all scan depths, fix guides), **Pro Monthly** ($19 / user / month, unlimited scans, Demo badge), **Pro Yearly** ($15 / user / month, billed yearly — $180 per user / year vs $228 monthly, Save 21% + Demo badges). Both Pro cards use a primary-bordered `.price-card--featured` with an "Upgrade to Pro (Demo)" button (`#upgrade-monthly`, `#upgrade-yearly`). Status row `#pricing-status` plus "Switch back to Free" (`#downgrade-btn`, hidden on Free); demo note: "Demo mode: upgrades unlock Pro on this device only. No payment is taken, no account needed."
+- **Enterprise section** (`#enterprise`, its own separate section below pricing): glass band with custom-pricing copy, checklist (Everything in Pro, Team access, Priority support, Custom scan rules), and **Contact us** (`#contact-us`) as a `mailto:chamsosmahi64@gmail.com?subject=Scout%20Enterprise` link that opens the visitor's email app. The address is public on the live site.
+- **Free monthly limit (Demo):** 1 scan per calendar month enforced in the browser via `localStorage` keys `scout-plan` (`"pro"` unlocks; anything else is Free) and `scout-scan-usage` (`{ month: "YYYY-MM", count }`). Usage resets automatically when the local calendar month changes. In-memory fallback (`memoryPlan`, `memoryUsage`) keeps the page working if storage is blocked. Per-browser only: another browser or private window resets the limit; clearing site data resets plan and usage.
+- **Pure helpers in `app.js`** (exported for Node tests): `getMonthKey(now)`, `normalizePlan(value)`, `getScanAllowance(plan, usage, now)`, `recordScanUsage(usage, now)`, `getPlanView(plan, usage, now)`; internal `normalizeUsage`. Missing/corrupt usage counts as 0 used; negative/string counts are ignored; fractional counts floor.
+- **Flow:** on load `renderPlanUI()` syncs `#plan-status` in the scan form (`aria-live="polite"`), `#pricing-status`, Pro buttons and `#downgrade-btn`. Submitting a valid URL while Free and out of scans shows the focusable `#quota-notice` (`role="status"`, `tabindex="-1"`) inside the form and starts no scan; "See Pro plans" links to `#pricing`. A scan that passes the gate stores `recordScanUsage(...)`. "Upgrade to Pro (Demo)" stores Pro, hides the notice, scrolls to the scan form and focuses the URL field. "Switch back to Free" keeps the usage count so an already-used Free scan is still at the limit.
+- **No real payments, accounts, or server.** Upgrade is local-only demo state; nothing is charged and nothing is sent anywhere.
+- **Header:** "Pricing" nav link (`href="#pricing"`) added before "Scan a site".
+- **Tests:** `tests/app.test.mjs` covers month key, plan normalization, allowance/reset/corrupt usage, record usage and plan view strings; `tests/page.test.mjs` covers new IDs, classes, prices, save badge, Demo copy, mailto contact link, quota notice and plan line attributes.
 
 ### Output (after design approval)
 

@@ -1518,7 +1518,7 @@ select {
 .enterprise-band__email {
   color: var(--ink);
   font-weight: 600;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 760px) {
