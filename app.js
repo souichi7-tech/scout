@@ -42,6 +42,83 @@ const CONFIG = {
 };
 
 /* ============================================================
+   Plan & quota (pure helpers, Node-testable)
+   ============================================================ */
+
+const FREE_SCANS_PER_MONTH = 1;
+const PLAN_KEY = "scout-plan";
+const USAGE_KEY = "scout-scan-usage";
+
+function getMonthKey(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function normalizePlan(value) {
+  return value === "pro" ? "pro" : "free";
+}
+
+function normalizeUsage(usage, now = new Date()) {
+  const month = getMonthKey(now);
+  let data = usage;
+  if (typeof usage === "string") {
+    try {
+      data = JSON.parse(usage);
+    } catch {
+      data = null;
+    }
+  }
+  if (!data || typeof data !== "object" || data.month !== month) {
+    return { month, count: 0 };
+  }
+  const count = Number.isFinite(data.count) && data.count > 0 ? Math.floor(data.count) : 0;
+  return { month, count };
+}
+
+function getScanAllowance(plan, usage, now = new Date()) {
+  const { month, count } = normalizeUsage(usage, now);
+  if (normalizePlan(plan) === "pro") {
+    return { allowed: true, plan: "pro", used: count, limit: null, remaining: null, month };
+  }
+  const remaining = Math.max(0, FREE_SCANS_PER_MONTH - count);
+  return {
+    allowed: remaining > 0,
+    plan: "free",
+    used: count,
+    limit: FREE_SCANS_PER_MONTH,
+    remaining,
+    month,
+  };
+}
+
+function recordScanUsage(usage, now = new Date()) {
+  const { month, count } = normalizeUsage(usage, now);
+  return { month, count: count + 1 };
+}
+
+function getPlanView(plan, usage, now = new Date()) {
+  const allowance = getScanAllowance(plan, usage, now);
+  const isPro = allowance.plan === "pro";
+  let planLine;
+  if (isPro) {
+    planLine = "Pro (Demo) · Unlimited scans";
+  } else if (allowance.remaining > 0) {
+    planLine = `Free plan · ${allowance.remaining} free scan${allowance.remaining === 1 ? "" : "s"} left this month`;
+  } else {
+    planLine = "Free plan · No free scans left this month";
+  }
+  return {
+    planLine,
+    pricingStatus: isPro
+      ? "You're on Pro (Demo) — unlimited scans unlocked on this device."
+      : "You're on the Free plan — 1 scan per month.",
+    upgradeLabel: isPro ? "Pro active (Demo)" : "Upgrade to Pro (Demo)",
+    upgradeDisabled: isPro,
+    downgradeHidden: !isPro,
+    quotaExhausted: !allowance.allowed,
+  };
+}
+
+/* ============================================================
    UI Elements & State
    ============================================================ */
 
@@ -911,5 +988,10 @@ if (typeof module !== "undefined" && module.exports) {
     analyzeInputValidation,
     simulateScanURL,
     validateScanInput,
+    getMonthKey,
+    normalizePlan,
+    getScanAllowance,
+    recordScanUsage,
+    getPlanView,
   };
 }

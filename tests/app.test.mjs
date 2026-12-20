@@ -10,6 +10,11 @@ const {
   analyzeInputValidation,
   simulateScanURL,
   validateScanInput,
+  getMonthKey,
+  normalizePlan,
+  getScanAllowance,
+  recordScanUsage,
+  getPlanView,
 } = app;
 
 test("CONFIG has scan patterns", () => {
@@ -113,4 +118,102 @@ test("simulateScanURL: deep scan finds more than quick scan", async () => {
   const quick = await simulateScanURL("https://example.com/search?q=test", 3, "quick");
   const deep = await simulateScanURL("https://example.com/search?q=test", 3, "deep");
   assert.ok(deep.findings.length > quick.findings.length);
+});
+
+const DEC = new Date(2026, 11, 20);
+const USED_DEC = JSON.stringify({ month: "2026-12", count: 1 });
+
+test("getMonthKey: zero-padded local year-month", () => {
+  assert.equal(getMonthKey(new Date(2026, 0, 3)), "2026-01");
+  assert.equal(getMonthKey(DEC), "2026-12");
+});
+
+test("normalizePlan: only exact 'pro' unlocks Pro", () => {
+  assert.equal(normalizePlan("pro"), "pro");
+  assert.equal(normalizePlan("PRO"), "free");
+  assert.equal(normalizePlan(""), "free");
+  assert.equal(normalizePlan(null), "free");
+  assert.equal(normalizePlan(undefined), "free");
+});
+
+test("getScanAllowance: fresh Free gets 1 scan", () => {
+  assert.deepEqual(getScanAllowance("free", null, DEC), {
+    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
+  });
+});
+
+test("getScanAllowance: used Free scan is blocked", () => {
+  const a = getScanAllowance("free", USED_DEC, DEC);
+  assert.equal(a.allowed, false);
+  assert.equal(a.used, 1);
+  assert.equal(a.remaining, 0);
+  assert.equal(a.limit, 1);
+});
+
+test("getScanAllowance: new month resets the Free allowance", () => {
+  const lastMonth = JSON.stringify({ month: "2026-11", count: 4 });
+  assert.deepEqual(getScanAllowance("free", lastMonth, DEC), {
+    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
+  });
+});
+
+test("getScanAllowance: Pro ignores usage", () => {
+  const a = getScanAllowance("pro", JSON.stringify({ month: "2026-12", count: 99 }), DEC);
+  assert.equal(a.allowed, true);
+  assert.equal(a.plan, "pro");
+  assert.equal(a.limit, null);
+  assert.equal(a.remaining, null);
+  assert.equal(a.used, 99);
+});
+
+test("getScanAllowance: corrupt usage counts as zero, object usage accepted", () => {
+  for (const bad of ["not json", "null", "[]", JSON.stringify({ month: "2026-12", count: "x" }),
+    JSON.stringify({ month: "2026-12", count: -3 }), JSON.stringify({ month: "2026-12", count: 1.9 })]) {
+    const a = getScanAllowance("free", bad, DEC);
+    if (bad.includes("1.9")) {
+      assert.equal(a.used, 1);
+      assert.equal(a.allowed, false);
+    } else {
+      assert.equal(a.used, 0);
+      assert.equal(a.allowed, true);
+    }
+  }
+  assert.equal(getScanAllowance("free", { month: "2026-12", count: 1 }, DEC).allowed, false);
+});
+
+test("recordScanUsage: increments within the month and resets across months", () => {
+  assert.deepEqual(recordScanUsage(null, DEC), { month: "2026-12", count: 1 });
+  assert.deepEqual(recordScanUsage(USED_DEC, DEC), { month: "2026-12", count: 2 });
+  assert.deepEqual(recordScanUsage(JSON.stringify({ month: "2026-11", count: 4 }), DEC),
+    { month: "2026-12", count: 1 });
+});
+
+test("getPlanView: Free fresh state", () => {
+  assert.deepEqual(getPlanView("free", null, DEC), {
+    planLine: "Free plan · 1 free scan left this month",
+    pricingStatus: "You're on the Free plan — 1 scan per month.",
+    upgradeLabel: "Upgrade to Pro (Demo)",
+    upgradeDisabled: false,
+    downgradeHidden: true,
+    quotaExhausted: false,
+  });
+});
+
+test("getPlanView: Free used state", () => {
+  const v = getPlanView("free", USED_DEC, DEC);
+  assert.equal(v.planLine, "Free plan · No free scans left this month");
+  assert.equal(v.quotaExhausted, true);
+  assert.equal(v.upgradeDisabled, false);
+  assert.equal(v.downgradeHidden, true);
+});
+
+test("getPlanView: Pro state", () => {
+  assert.deepEqual(getPlanView("pro", USED_DEC, DEC), {
+    planLine: "Pro (Demo) · Unlimited scans",
+    pricingStatus: "You're on Pro (Demo) — unlimited scans unlocked on this device.",
+    upgradeLabel: "Pro active (Demo)",
+    upgradeDisabled: true,
+    downgradeHidden: false,
+    quotaExhausted: false,
+  });
 });
