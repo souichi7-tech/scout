@@ -41,6 +41,7 @@
       <div class="site-header__actions">
         <nav class="site-nav" aria-label="Main">
           <a class="nav-link" href="#about">How it works</a>
+          <a class="nav-link" href="#pricing">Pricing</a>
           <a class="btn btn--primary btn--small" href="#scan">Scan a site</a>
         </nav>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Switch to dark theme">
@@ -160,6 +161,13 @@
               <li><a id="error-summary-link" href="#website-url">Please enter a website URL.</a></li>
             </ul>
           </div>
+          <div class="quota-notice" id="quota-notice" role="status" tabindex="-1" hidden>
+            <p class="quota-notice__title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              You've used your free scan this month
+            </p>
+            <p class="quota-notice__text">Pro (Demo) unlocks unlimited scans on this device — no payment is taken. <a href="#pricing">See Pro plans</a></p>
+          </div>
           <div class="field">
             <label for="website-url">Website URL</label>
             <input id="website-url" name="website-url" type="url" placeholder="https://example.com" required autocomplete="url" aria-describedby="url-error form-hint">
@@ -189,6 +197,7 @@
             </div>
             <p class="scan-status__text" id="scan-step">Connecting to your site…</p>
           </div>
+          <p class="plan-line" id="plan-status" aria-live="polite">Free plan · 1 free scan left this month</p>
         </form>
         <p class="form-hint" id="form-hint">Enter a valid URL starting with http:// or https://</p>
       </div>
@@ -202,6 +211,92 @@
       <ul class="results__items"></ul>
       <div class="results__actions">
         <button type="button" class="btn btn--ghost btn--small" id="rescan">Run another scan</button>
+      </div>
+    </section>
+
+    <section id="pricing" class="section section--white" aria-labelledby="pricing-title">
+      <div class="wrap">
+        <p class="kicker" data-reveal>Pricing</p>
+        <h2 id="pricing-title" data-reveal>Pick the plan that fits your site</h2>
+        <p class="section-lead" data-reveal>Start free. Upgrade when you need more scans — prices are per user.</p>
+        <div class="pricing-grid">
+          <article class="price-card" data-reveal>
+            <div class="price-card__head">
+              <h3>Free</h3>
+            </div>
+            <p class="price-card__blurb">For trying Scout on one site.</p>
+            <p class="price-card__price"><span class="price-card__amount">$0</span><span class="price-card__unit">forever</span></p>
+            <ul class="checklist">
+              <li>1 scan per month</li>
+              <li>All scan depths</li>
+              <li>Fix guides with every finding</li>
+            </ul>
+            <a class="btn btn--ghost btn--block" href="#scan">Start free</a>
+          </article>
+
+          <article class="price-card price-card--featured" data-reveal>
+            <div class="price-card__head">
+              <h3>Pro Monthly</h3>
+              <div class="price-card__badges">
+                <span class="price-card__badge price-card__badge--demo">Demo</span>
+              </div>
+            </div>
+            <p class="price-card__blurb">For sites you check every week.</p>
+            <p class="price-card__price"><span class="price-card__amount">$19</span><span class="price-card__unit">/ user / month</span></p>
+            <ul class="checklist">
+              <li>Unlimited scans</li>
+              <li>All scan depths</li>
+              <li>Fix guides with every finding</li>
+            </ul>
+            <button type="button" class="btn btn--primary btn--block" id="upgrade-monthly">Upgrade to Pro (Demo)</button>
+          </article>
+
+          <article class="price-card price-card--featured" data-reveal>
+            <div class="price-card__head">
+              <h3>Pro Yearly</h3>
+              <div class="price-card__badges">
+                <span class="price-card__badge price-card__badge--save">Save 21%</span>
+                <span class="price-card__badge price-card__badge--demo">Demo</span>
+              </div>
+            </div>
+            <p class="price-card__blurb">Same unlimited Pro, billed once a year.</p>
+            <p class="price-card__price"><span class="price-card__amount">$15</span><span class="price-card__unit">/ user / month</span></p>
+            <p class="price-card__note">Billed yearly — $180 per user / year ($228 if paid monthly)</p>
+            <ul class="checklist">
+              <li>Unlimited scans</li>
+              <li>All scan depths</li>
+              <li>Fix guides with every finding</li>
+            </ul>
+            <button type="button" class="btn btn--primary btn--block" id="upgrade-yearly">Upgrade to Pro (Demo)</button>
+          </article>
+        </div>
+        <div class="pricing__status-row">
+          <p class="pricing__status" id="pricing-status">You're on the Free plan — 1 scan per month.</p>
+          <button type="button" class="btn btn--ghost btn--small" id="downgrade-btn" hidden>Switch back to Free</button>
+        </div>
+        <p class="pricing__demo-note">Demo mode: upgrades unlock Pro on this device only. No payment is taken, no account needed.</p>
+      </div>
+    </section>
+
+    <section id="enterprise" class="section section--white" aria-labelledby="enterprise-title">
+      <div class="wrap">
+        <div class="enterprise-band" data-reveal>
+          <div class="enterprise-band__copy">
+            <p class="kicker">Enterprise</p>
+            <h2 id="enterprise-title">Scout for your whole team</h2>
+            <p class="enterprise-band__lead">Custom pricing for teams and agencies that need more scans, more people, and a direct line to us.</p>
+            <ul class="checklist checklist--inline">
+              <li>Everything in Pro</li>
+              <li>Team access</li>
+              <li>Priority support</li>
+              <li>Custom scan rules</li>
+            </ul>
+          </div>
+          <div class="enterprise-band__actions">
+            <a class="btn btn--primary" id="contact-us" href="mailto:chamsosmahi64@gmail.com?subject=Scout%20Enterprise">Contact us</a>
+            <p class="enterprise-band__note">Opens your email app with a message to <span class="enterprise-band__email">chamsosmahi64@gmail.com</span>.</p>
+          </div>
+        </div>
       </div>
     </section>
 

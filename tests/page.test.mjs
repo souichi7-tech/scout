@@ -8,7 +8,10 @@ test("index.html has the DOM contract app.js expects", () => {
   for (const id of ["scan-form", "website-url", "url-error", "max-pages", "scan-depth",
     "scan-submit", "start-scan", "scan-status", "scan-progress", "scan-step",
     "results", "results-title", "rescan", "theme-toggle", "error-summary",
-    "error-summary-link", "cta-scan", "cta-title"]) {
+    "error-summary-link", "cta-scan", "cta-title",
+    "plan-status", "quota-notice", "pricing", "pricing-title", "upgrade-monthly",
+    "upgrade-yearly", "pricing-status", "downgrade-btn", "enterprise",
+    "enterprise-title", "contact-us"]) {
     assert.ok(html.includes(`id="${id}"`), `missing id=${id}`);
   }
   assert.ok(html.includes('class="results"'));
@@ -48,4 +51,29 @@ test("ui-ux-pro-max design pass: glass surfaces, error summary, sticky-header fo
   for (const emoji of ["🔤", "⚠️", "🔑", "💾", "💻", "📁", "🔐", "🔄", "ℹ️", "✅"]) {
     assert.ok(!app.includes(emoji), `emoji icon left in app.js: ${emoji}`);
   }
+});
+
+test("pricing: three separate cards, save badge, Demo labels, and status/downgrade controls", () => {
+  for (const cls of ["pricing-grid", "price-card", "price-card--featured", "price-card__badge", "price-card__note", "pricing__status", "pricing__demo-note", "quota-notice", "plan-line", "enterprise-band", "checklist--inline"]) {
+    assert.ok(html.includes(cls), `missing class ${cls}`);
+  }
+  assert.ok(html.includes('href="#pricing"'), "nav includes Pricing link");
+  assert.ok(html.includes("$0") && html.includes("$19") && html.includes("$15"));
+  assert.ok(html.includes("$180") && html.includes("Save 21%"));
+  assert.ok(html.includes("1 scan per month"), "Free card limit");
+  assert.ok(html.includes("Upgrade to Pro (Demo)"));
+  assert.ok(html.includes("Demo mode: upgrades unlock Pro on this device only."));
+  assert.ok(html.includes('id="downgrade-btn"') && html.includes("Switch back to Free"));
+  assert.ok(/id="downgrade-btn"[^>]*hidden/.test(html), "downgrade hidden on Free");
+});
+
+test("enterprise: separate section with a mailto Contact us link and quota notice copy", () => {
+  assert.ok(html.includes('id="contact-us" href="mailto:chamsosmahi64@gmail.com?subject=Scout%20Enterprise"'));
+  assert.ok(html.includes("Opens your email app with a message to"));
+  assert.ok(html.includes("chamsosmahi64@gmail.com"));
+  assert.ok(/id="quota-notice"[^>]*role="status"/.test(html));
+  assert.ok(/id="quota-notice"[^>]*tabindex="-1"/.test(html) || /tabindex="-1"[^>]*id="quota-notice"/.test(html));
+  assert.ok(html.includes("You&#39;ve used your free scan this month") || html.includes("You've used your free scan this month"));
+  assert.ok(html.includes("See Pro plans"));
+  assert.ok(/id="plan-status"[^>]*aria-live="polite"/.test(html) || /aria-live="polite"[^>]*id="plan-status"/.test(html));
 });
