@@ -950,13 +950,16 @@ function handleScanSubmit(event) {
   }
   setFieldError("");
 
-  const allowance = getScanAllowance(readPlan(), readUsage());
+  const plan = readPlan();
+  const usage = readUsage();
+  const allowance = getScanAllowance(plan, usage);
   if (!allowance.allowed) {
     renderPlanUI();
     showQuotaNotice();
     return;
   }
-  writeUsage(recordScanUsage(readUsage()));
+  // Only Free scans spend the monthly allowance; Pro stays unlimited even after downgrading
+  if (allowance.plan === "free") writeUsage(recordScanUsage(usage));
   renderPlanUI();
 
   const parsedPages = parseInt(elements.maxPages.value, 10);

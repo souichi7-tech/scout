@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 const require = createRequire(import.meta.url);
 const app = require("../app.js");
 const {
@@ -216,4 +218,112 @@ test("getPlanView: Pro state", () => {
     downgradeHidden: false,
     quotaExhausted: false,
   });
+});
+
+const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+
+function stubElement(id) {
+  const listeners = {};
+  const attrs = {};
+  const classes = new Set();
+  const el = {
+    id,
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    disabled: false,
+    focused: false,
+    style: {},
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      toggle: (name, force) => {
+        const on = force === undefined ? !classes.has(name) : force;
+        if (on) classes.add(name); else classes.delete(name);
+        return on;
+      },
+      contains: (name) => classes.has(name),
+    },
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+    dispatch: (type, event = { preventDefault() {} }) => { (listeners[type] || []).forEach((fn) => fn(event)); },
+    setAttribute: (name, value) => { attrs[name] = String(value); },
+    getAttribute: (name) => (name in attrs ? attrs[name] : null),
+    removeAttribute: (name) => { delete attrs[name]; },
+    focus: () => { el.focused = true; },
+    select: () => {},
+    scrollIntoView: () => {},
+    querySelector: (selector) => (selector === ".btn__label" ? el.label : null),
+    append: () => {},
+  };
+  return el;
+}
+
+// Boot app.js against a tiny fake DOM so the submit gate and plan wiring run in Node.
+function bootApp({ plan, usage } = {}) {
+  const els = {};
+  const document = {
+    documentElement: { getAttribute: (name) => (name === "data-theme" ? "light" : null), setAttribute: () => {} },
+    getElementById: (id) => (els[id] ||= stubElement(id)),
+    querySelector: (selector) => {
+      if (selector === 'meta[name="theme-color"]') return document.getElementById("theme-meta");
+      if (selector === ".results") return document.getElementById("results");
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const store = {};
+  if (plan) store["scout-plan"] = plan;
+  if (usage) store["scout-scan-usage"] = usage;
+  document.getElementById("website-url").value = "https://example.com/search?q=test";
+  document.getElementById("max-pages").value = "3";
+  document.getElementById("scan-depth").value = "medium";
+  document.getElementById("scan-submit").label = stubElement("scan-submit-label");
+  document.getElementById("quota-notice").hidden = true;
+  document.getElementById("downgrade-btn").hidden = true;
+
+  vm.runInNewContext(appSource, {
+    document,
+    window: { matchMedia: () => ({ matches: false, addEventListener: () => {} }) },
+    localStorage: {
+      getItem: (key) => (key in store ? store[key] : null),
+      setItem: (key, value) => { store[key] = String(value); },
+    },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    performance: { now: () => 0 },
+    URL,
+    console,
+    module: { exports: {} },
+  }, { filename: "app.js" });
+  return { els, store };
+}
+
+test("wiring: Pro scans do not consume the Free monthly allowance", () => {
+  const { els, store } = bootApp({ plan: "pro" });
+  assert.equal(els["plan-status"].textContent, "Pro (Demo) · Unlimited scans");
+  els["scan-submit"].dispatch("click");
+  assert.equal(store["scout-scan-usage"], undefined, "Pro scan must not store Free usage");
+
+  els["downgrade-btn"].dispatch("click");
+  assert.equal(store["scout-plan"], "free");
+  assert.equal(els["plan-status"].textContent, "Free plan · 1 free scan left this month");
+  assert.equal(els["downgrade-btn"].hidden, true);
+  assert.equal(els["quota-notice"].hidden, true);
+});
+
+test("wiring: a Free scan uses the allowance and an exhausted Free visitor is blocked with notice focused", () => {
+  const fresh = bootApp({ plan: "free" });
+  fresh.els["scan-submit"].dispatch("click");
+  assert.equal(JSON.parse(fresh.store["scout-scan-usage"]).count, 1);
+  assert.equal(fresh.els["plan-status"].textContent, "Free plan · No free scans left this month");
+  assert.equal(fresh.els["quota-notice"].hidden, true);
+
+  const used = bootApp({ plan: "free", usage: fresh.store["scout-scan-usage"] });
+  used.els["scan-submit"].dispatch("click");
+  assert.equal(used.els["quota-notice"].hidden, false);
+  assert.equal(used.els["quota-notice"].focused, true);
+  assert.equal(JSON.parse(used.store["scout-scan-usage"]).count, 1, "blocked submit must not increment usage");
 });
