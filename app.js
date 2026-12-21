@@ -125,8 +125,11 @@ function getPlanView(plan, usage, now = new Date()) {
 // shortcut: plan and usage live only in this browser's localStorage, swap for accounts + server payments when Pro is real
 let memoryPlan = "free";
 let memoryUsage = null;
+let planStorageBlocked = false;
+let usageStorageBlocked = false;
 
 function readPlan() {
+  if (planStorageBlocked) return memoryPlan;
   try {
     return normalizePlan(localStorage.getItem(PLAN_KEY));
   } catch {
@@ -140,11 +143,13 @@ function writePlan(plan) {
   try {
     localStorage.setItem(PLAN_KEY, next);
   } catch {
-    // Storage blocked: this session keeps using the in-memory plan
+    // Storage writes blocked: keep using the in-memory plan for this session
+    planStorageBlocked = true;
   }
 }
 
 function readUsage() {
+  if (usageStorageBlocked) return memoryUsage;
   try {
     const raw = localStorage.getItem(USAGE_KEY);
     memoryUsage = raw;
@@ -160,7 +165,8 @@ function writeUsage(usage) {
   try {
     localStorage.setItem(USAGE_KEY, raw);
   } catch {
-    // Storage blocked: this session keeps using the in-memory usage
+    // Storage writes blocked: keep using the in-memory usage for this session
+    usageStorageBlocked = true;
   }
 }
 
@@ -669,9 +675,9 @@ function setFieldError(message) {
 }
 
 const SCAN_STEPS = {
-  quick: ["Connecting to your site…", "Checking forms for reflected input…", "Writing your report…"],
-  medium: ["Connecting to your site…", "Checking forms and URL parameters…", "Writing your report…"],
-  deep: ["Connecting to your site…", "Crawling pages…", "Checking auth and input handling…", "Writing your report…"],
+  quick: ["Preparing your demo preview…", "Checking example form patterns…", "Writing your example report…"],
+  medium: ["Preparing your demo preview…", "Checking example form and URL patterns…", "Writing your example report…"],
+  deep: ["Preparing your demo preview…", "Gathering example pages…", "Checking example auth and input patterns…", "Writing your example report…"],
 };
 
 /**
@@ -711,7 +717,7 @@ function startScanProgress(depth) {
     complete() {
       cancelAnimationFrame(rafId);
       bar.style.width = "100%";
-      stepEl.textContent = "Done — here's what Scout found.";
+      stepEl.textContent = "Done — here's your demo preview.";
     },
   };
 }
@@ -847,19 +853,19 @@ function showScanResults(results) {
   if (results.overallClean) {
     iconEl.innerHTML = ICON_CLEAN;
     titleEl.className = "results__title results__title--clean";
-    titleEl.textContent = "Your site looks clean!";
+    titleEl.textContent = "Demo preview: no example issues";
     messageEl.className = "results__message results__message--clean";
-    messageEl.innerHTML = `<strong>Great news!</strong> No reflective XSS vulnerabilities were detected on the scanned pages. Keep up the good security hygiene!`;
+    messageEl.innerHTML = `<strong>Demo preview only.</strong> No live site was scanned — this sample shows no example issues for the URL you entered. It is not a security result for your website.`;
 
     const li = document.createElement("li");
     li.className = "results__item results__item--clean";
     li.style.setProperty("--i", 0);
-    li.innerHTML = `<div class="results__row"><span class="results__label"><span class="results__type-icon" aria-hidden="true">${TYPE_ICONS.check}</span>All clear</span><span class="results__description">No issues found on the scanned pages.</span></div>`;
+    li.innerHTML = `<div class="results__row"><span class="results__label"><span class="results__type-icon" aria-hidden="true">${TYPE_ICONS.check}</span>Demo sample</span><span class="results__description">No example issues for this URL — no live site was scanned.</span></div>`;
     itemsEl.append(li);
   } else {
     iconEl.innerHTML = ICON_ISSUES;
     titleEl.className = "results__title results__title--issues";
-    titleEl.textContent = "Found issues to address";
+    titleEl.textContent = "Demo preview: example findings";
 
     // Count issues by severity
     const severityCounts = {};
@@ -877,7 +883,7 @@ function showScanResults(results) {
     });
     const joined = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
     messageEl.className = "results__message results__message--issues";
-    messageEl.innerHTML = `Found ${joined} on your site. These are common security patterns worth fixing.`;
+    messageEl.innerHTML = `Demo preview only — no live site was scanned. This sample shows ${joined} based on the URL and depth you chose. These are common security patterns worth learning about.`;
 
     results.findings.forEach((finding, index) => {
       itemsEl.append(buildFindingItem(finding, index));
@@ -958,10 +964,6 @@ function handleScanSubmit(event) {
     showQuotaNotice();
     return;
   }
-  // Only Free scans spend the monthly allowance; Pro stays unlimited even after downgrading
-  if (allowance.plan === "free") writeUsage(recordScanUsage(usage));
-  renderPlanUI();
-
   const parsedPages = parseInt(elements.maxPages.value, 10);
   const maxPages = Number.isFinite(parsedPages) ? Math.min(10, Math.max(1, parsedPages)) : 3;
   const depth = elements.scanDepth.value;
@@ -975,7 +977,7 @@ function handleScanSubmit(event) {
   elements.scanSubmit.classList.add("is-scanning");
   elements.scanSubmit.setAttribute("aria-busy", "true");
   const label = elements.scanSubmit.querySelector(".btn__label");
-  if (label) label.textContent = "Scanning…";
+  if (label) label.textContent = "Running demo…";
 
   const progress = startScanProgress(depth);
 
@@ -987,12 +989,17 @@ function handleScanSubmit(event) {
     .then((results) => {
       if (elements.scanStatus) elements.scanStatus.hidden = true;
       showScanResults(results);
+      // Only Free scans spend the monthly allowance, and only after the preview finishes
+      if (allowance.plan === "free") {
+        writeUsage(recordScanUsage(readUsage()));
+        renderPlanUI();
+      }
     })
     .finally(() => {
       elements.scanSubmit.disabled = false;
       elements.scanSubmit.classList.remove("is-scanning");
       elements.scanSubmit.removeAttribute("aria-busy");
-      if (label) label.textContent = "Scan Website";
+      if (label) label.textContent = "Run Demo Scan";
       elements.isScanning = false;
     });
 }

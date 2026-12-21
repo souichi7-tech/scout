@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scout — Website Security Scanner</title>
-  <meta name="description" content="Scout checks your website for XSS, authentication, and input validation vulnerabilities — a free, friendly security scan">
+  <title>Scout — Website Security Scanner Demo</title>
+  <meta name="description" content="Scout is a friendly demo preview of website security checks for XSS, authentication, and input validation. No live site is contacted.">
   <meta name="theme-color" content="#f8fafc">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,7 +42,7 @@
         <nav class="site-nav" aria-label="Main">
           <a class="nav-link" href="#about">How it works</a>
           <a class="nav-link" href="#pricing">Pricing</a>
-          <a class="btn btn--primary btn--small" href="#scan">Scan a site</a>
+          <a class="btn btn--primary btn--small" href="#scan">Try demo</a>
         </nav>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Switch to dark theme">
           <svg class="theme-toggle__moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -68,11 +68,11 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero__inner">
         <div class="hero__content">
-          <p class="eyebrow">Free website security check</p>
+          <p class="eyebrow">Free website security check demo</p>
           <h1 id="hero-title" class="hero__enter" style="--d: 0">Does your website have <span class="accent">blind spots</span>?</h1>
-          <p class="tagline">Scout checks your site for common security issues — XSS, authentication, and input validation — in plain language. No installation required.</p>
+          <p class="tagline">Scout is a friendly demo that previews common security issues — XSS, authentication, and input validation — in plain language. No installation required, and no live site is contacted.</p>
           <div class="cta-row">
-            <a class="btn btn--primary" id="start-scan" href="#scan">Scan My Website</a>
+            <a class="btn btn--primary" id="start-scan" href="#scan">Try Demo Scan</a>
             <a class="btn btn--ghost" href="#about">Learn more</a>
           </div>
           <ul class="trust-row">
@@ -91,7 +91,7 @@
           </ul>
         </div>
 
-        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Scout scanning a website for security issues">
+        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Illustration of Scout's demo security scan">
           <div class="scanner" aria-hidden="true">
             <span class="scanner__ring"></span>
             <span class="scanner__ring scanner__ring--2"></span>
@@ -105,22 +105,23 @@
               </svg>
             </div>
           </div>
-          <p class="visual-text">We analyze your site's input handling</p>
+          <p class="visual-text">Demo preview: input-handling checks</p>
         </div>
       </div>
     </section>
 
     <section id="about" class="section section--white" aria-labelledby="about-title">
       <div class="wrap">
-        <p class="kicker" data-reveal>About this scan</p>
+        <p class="kicker" data-reveal>About this demo</p>
         <h2 id="about-title" data-reveal>How Scout works</h2>
+        <p class="section-lead" data-reveal>Scout is a demo preview right now. It shows example findings based on the URL and depth you choose — it never connects to or scans your website.</p>
         <div class="grid-two-col">
           <div class="info-card" data-reveal>
             <h3>
               <span class="info-card__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
               </span>
-              What we check
+              What the demo previews
             </h3>
             <ul class="checklist">
               <li>Reflected input in search forms and URL parameters</li>
@@ -134,9 +135,10 @@
               <span class="info-card__icon info-card__icon--amber" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
               </span>
-              What we DON'T do
+              What Scout doesn't do
             </h3>
             <ul class="checklist checklist--cross">
+              <li>Contact or scan your live website in this demo</li>
               <li>Store your website data</li>
               <li>Run heavy crawlers that overload servers</li>
               <li>Claim to find every possible vulnerability</li>
@@ -149,8 +151,9 @@
 
     <section id="scan" class="section section--cream" aria-labelledby="scan-title">
       <div class="wrap">
-        <p class="kicker" data-reveal>Scan your website</p>
-        <h2 id="scan-title" data-reveal>Run your scan</h2>
+        <p class="kicker" data-reveal>Demo scan</p>
+        <h2 id="scan-title" data-reveal>Try a demo scan</h2>
+        <p class="section-lead" data-reveal>Scout does not connect to or scan your website. Enter a valid URL to see example findings based on the URL and scan depth you choose — max pages is not used in this demo.</p>
         <form id="scan-form" class="form" novalidate aria-describedby="form-hint">
           <div class="error-summary" id="error-summary" role="alert" tabindex="-1" hidden>
             <p class="error-summary__title">
@@ -188,14 +191,14 @@
             </div>
           </div>
           <button type="button" class="btn btn--primary btn--block" id="scan-submit">
-            <span class="btn__label">Scan Website</span>
+            <span class="btn__label">Run Demo Scan</span>
           </button>
 
           <div class="scan-status" id="scan-status" role="status" aria-live="polite" hidden>
             <div class="scan-status__track" aria-hidden="true">
               <div class="scan-status__bar" id="scan-progress"></div>
             </div>
-            <p class="scan-status__text" id="scan-step">Connecting to your site…</p>
+            <p class="scan-status__text" id="scan-step">Preparing your demo preview…</p>
           </div>
           <p class="plan-line" id="plan-status" aria-live="polite">Free plan · 1 free scan left this month</p>
         </form>
@@ -203,14 +206,14 @@
       </div>
     </section>
 
-    <!-- Results container - hidden by default, shown after scan -->
+    <!-- Results container - hidden by default, shown after demo scan -->
     <section class="results" id="results" aria-labelledby="results-title">
       <div class="results__icon" aria-hidden="true"></div>
       <h3 class="results__title" id="results-title" tabindex="-1"></h3>
       <p class="results__message"></p>
       <ul class="results__items"></ul>
       <div class="results__actions">
-        <button type="button" class="btn btn--ghost btn--small" id="rescan">Run another scan</button>
+        <button type="button" class="btn btn--ghost btn--small" id="rescan">Run another demo scan</button>
       </div>
     </section>
 
@@ -304,10 +307,10 @@
       <div class="wrap">
         <div class="cta-band" data-reveal>
           <div class="cta-band__copy">
-            <h2 id="cta-title">Ready to check your site?</h2>
-            <p>Run a free scan in seconds — no installation, no account, and no stored data.</p>
+            <h2 id="cta-title">Ready to try the demo?</h2>
+            <p>Try a free demo preview in seconds — no installation, no account, and no live site is contacted.</p>
           </div>
-          <a class="btn btn--primary" id="cta-scan" href="#scan">Scan My Website</a>
+          <a class="btn btn--primary" id="cta-scan" href="#scan">Try Demo Scan</a>
         </div>
       </div>
     </section>
@@ -318,7 +321,7 @@
       <p>Scout · Free tool for developers and teams</p>
       <p class="footer-note">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>This is a basic scan. For comprehensive security testing, consult qualified security professionals.</span>
+        <span>This is a demo preview, not a real scan. For comprehensive security testing, consult qualified security professionals.</span>
       </p>
     </div>
   </footer>

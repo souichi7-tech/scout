@@ -876,6 +876,11 @@ select {
   box-shadow: 0 0 0 4px var(--error-ring);
 }
 
+.form .field input[aria-invalid="true"]:focus-visible {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 4px var(--focus-ring-soft);
+}
+
 .form select {
   appearance: none;
   background-image: var(--select-arrow);

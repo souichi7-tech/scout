@@ -67,6 +67,22 @@ test("pricing: three separate cards, save badge, Demo labels, and status/downgra
   assert.ok(/id="downgrade-btn"[^>]*hidden/.test(html), "downgrade hidden on Free");
 });
 
+test("demo disclosure: page says the preview does not connect to or scan a visitor's site", () => {
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(html, /does not connect to or scan your website/i);
+  assert.match(html, /no live site is contacted/i);
+  assert.doesNotMatch(html, /connecting to your site/i);
+  assert.doesNotMatch(app, /connecting to your site/i);
+});
+
+test("invalid URL field keeps its visible focus ring", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.form \.field input\[aria-invalid="true"\]:focus-visible\s*\{[^}]*border-color:\s*var\(--focus-ring\);[^}]*box-shadow:\s*0 0 0 4px var\(--focus-ring-soft\);[^}]*\}/,
+  );
+});
+
 test("enterprise: separate section with a mailto Contact us link and quota notice copy", () => {
   assert.ok(html.includes('id="contact-us" href="mailto:chamsosmahi64@gmail.com?subject=Scout%20Enterprise"'));
   assert.ok(html.includes("Opens your email app with a message to"));
