@@ -64,6 +64,10 @@ By default rate limiting uses the socket peer address and ignores forwarding hea
 
 Run one HTTPS Node 24 instance on any host that supports a long-running process (Render, Fly.io, Railway, a VPS, etc.). No disk or database is required. Terminate TLS at the host/proxy and set `SCOUT_TRUST_PROXY_HOPS` and `SCOUT_ALLOWED_ORIGINS` correctly. The API is unauthenticated: the `authorized: true` field is an attestation enforced by the UI checkbox and request validation, not proof of ownership, which is why checks are limited to a few read-only requests and rate-limited. Plan limits/Pro (Demo) remain browser-only; the server rate limit applies to every caller.
 
+### Render
+
+A root `render.yaml` Blueprint deploys `server/` as a free Node web service named `scout-backend`, pinned to Node 24, allowing `https://souichi7-tech.github.io` with one trusted proxy hop. Apply the Blueprint from the Render Dashboard, then set the site's `scout-api-base` meta tag to the service URL.
+
 ### Connecting the static site
 
 The frontend reads its backend URL from a meta tag in the root `index.html`:

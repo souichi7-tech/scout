@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: scout-backend
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: SCOUT_ALLOWED_ORIGINS
+        value: https://souichi7-tech.github.io
+      # Render terminates TLS at one reverse proxy in front of the service.
+      - key: SCOUT_TRUST_PROXY_HOPS
+        value: "1"
