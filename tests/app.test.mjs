@@ -3,15 +3,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
+
 const require = createRequire(import.meta.url);
 const app = require("../app.js");
 const {
-  CONFIG,
-  analyzeReflectiveXSS,
-  analyzeAuthIssues,
-  analyzeInputValidation,
-  simulateScanURL,
+  normalizeApiBase,
   validateScanInput,
+  validateAuthorization,
+  buildScanRequest,
+  getScanErrorMessage,
+  getErrorField,
+  interpretScanResponse,
+  normalizeCheckStatus,
+  statusLabel,
+  formatScanTime,
   getMonthKey,
   normalizePlan,
   getScanAllowance,
@@ -19,179 +24,164 @@ const {
   getPlanView,
 } = app;
 
-test("CONFIG has scan patterns", () => {
-  assert.ok(Array.isArray(CONFIG.patterns));
-  assert.ok(CONFIG.patterns.length > 0);
-  const names = CONFIG.patterns.map((p) => p.name);
-  assert.ok(names.includes("q"));
-  assert.ok(names.includes("s"));
-});
+const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
-test("CONFIG.escapeHTML escapes markup characters", () => {
-  assert.equal(CONFIG.escapeHTML(`<b>L'Original & "frites"</b>`),
-    "&lt;b&gt;L&#39;Original &amp; &quot;frites&quot;&lt;/b&gt;");
-});
+/* ============================================================
+   Pure helpers
+   ============================================================ */
 
-test("analyzeReflectiveXSS: clean input", () => {
-  const result = analyzeReflectiveXSS("Hello World", "search form");
-  assert.equal(result.clean, true);
-  assert.deepEqual(result.findings, []);
-});
-
-test("analyzeReflectiveXSS: detects reflected HTML and payload", () => {
-  const result = analyzeReflectiveXSS("<script>alert(1)</script>", "comment section");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "reflected-html"));
-  assert.ok(result.findings.some((f) => f.type === "xss-payload"));
-});
-
-test("analyzeReflectiveXSS: event handler attribute", () => {
-  const result = analyzeReflectiveXSS("<img src=x onerror=alert(1)>", "profile");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "xss-payload"));
-});
-
-test("analyzeReflectiveXSS: empty input is clean", () => {
-  assert.equal(analyzeReflectiveXSS("", "any").clean, true);
-});
-
-test("analyzeAuthIssues: detects hardcoded secrets", () => {
-  const result = analyzeAuthIssues(`password = "admin123"`, "login page");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "hardcoded-secret"));
-});
-
-test("analyzeAuthIssues: detects weak password policy", () => {
-  const result = analyzeAuthIssues("minimum password length 6 characters", "signup");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "weak-password-policy"));
-});
-
-test("analyzeAuthIssues: clean for plain text", () => {
-  assert.equal(analyzeAuthIssues("Welcome to our site", "homepage").clean, true);
-});
-
-test("analyzeInputValidation: detects SQL injection", () => {
-  const result = analyzeInputValidation("SELECT * FROM users WHERE id = 1", "search");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "sql-injection"));
-});
-
-test("analyzeInputValidation: detects path traversal", () => {
-  const result = analyzeInputValidation("../../etc/passwd", "file download");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "path-traversal"));
-});
-
-test("analyzeInputValidation: detects command injection", () => {
-  const result = analyzeInputValidation("exec(userInput)", "upload");
-  assert.equal(result.clean, false);
-  assert.ok(result.findings.some((f) => f.type === "command-injection"));
-});
-
-test("analyzeInputValidation: clean for plain text", () => {
-  assert.equal(analyzeInputValidation("Just a normal page", "home").clean, true);
-});
-
-test("simulateScanURL: returns results with expected shape", async () => {
-  const results = await simulateScanURL("https://example.com/search?q=test", 3, "medium");
-  assert.equal(results.url, "https://example.com/search?q=test");
-  assert.equal(results.scanDepth, "medium");
-  assert.ok(Array.isArray(results.findings));
-  assert.equal(typeof results.overallClean, "boolean");
-  assert.ok(results.findings.length > 0);
-});
-
-test("validateScanInput: accepts valid http/https URLs", () => {
+test("validateScanInput accepts valid http/https URLs", () => {
   assert.deepEqual(validateScanInput("https://example.com"), { ok: true });
   assert.deepEqual(validateScanInput("http://example.com/search?q=test"), { ok: true });
+  assert.deepEqual(validateScanInput("  https://sub.example.com/  "), { ok: true });
 });
 
-test("validateScanInput: rejects empty, scheme-less, and malformed URLs", () => {
-  assert.equal(validateScanInput("").ok, false);
-  assert.equal(validateScanInput("   ").ok, false);
-  assert.equal(validateScanInput("example.com").ok, false);
-  assert.equal(validateScanInput("ftp://example.com").ok, false);
-  assert.equal(validateScanInput("https://").ok, false);
-  assert.ok(typeof validateScanInput("").message === "string");
-});
-
-test("simulateScanURL: deep scan finds more than quick scan", async () => {
-  const quick = await simulateScanURL("https://example.com/search?q=test", 3, "quick");
-  const deep = await simulateScanURL("https://example.com/search?q=test", 3, "deep");
-  assert.ok(deep.findings.length > quick.findings.length);
-});
-
-const DEC = new Date(2026, 11, 20);
-const USED_DEC = JSON.stringify({ month: "2026-12", count: 1 });
-
-test("getMonthKey: zero-padded local year-month", () => {
-  assert.equal(getMonthKey(new Date(2026, 0, 3)), "2026-01");
-  assert.equal(getMonthKey(DEC), "2026-12");
-});
-
-test("normalizePlan: only exact 'pro' unlocks Pro", () => {
-  assert.equal(normalizePlan("pro"), "pro");
-  assert.equal(normalizePlan("PRO"), "free");
-  assert.equal(normalizePlan(""), "free");
-  assert.equal(normalizePlan(null), "free");
-  assert.equal(normalizePlan(undefined), "free");
-});
-
-test("getScanAllowance: fresh Free gets 1 scan", () => {
-  assert.deepEqual(getScanAllowance("free", null, DEC), {
-    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
-  });
-});
-
-test("getScanAllowance: used Free scan is blocked", () => {
-  const a = getScanAllowance("free", USED_DEC, DEC);
-  assert.equal(a.allowed, false);
-  assert.equal(a.used, 1);
-  assert.equal(a.remaining, 0);
-  assert.equal(a.limit, 1);
-});
-
-test("getScanAllowance: new month resets the Free allowance", () => {
-  const lastMonth = JSON.stringify({ month: "2026-11", count: 4 });
-  assert.deepEqual(getScanAllowance("free", lastMonth, DEC), {
-    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
-  });
-});
-
-test("getScanAllowance: Pro ignores usage", () => {
-  const a = getScanAllowance("pro", JSON.stringify({ month: "2026-12", count: 99 }), DEC);
-  assert.equal(a.allowed, true);
-  assert.equal(a.plan, "pro");
-  assert.equal(a.limit, null);
-  assert.equal(a.remaining, null);
-  assert.equal(a.used, 99);
-});
-
-test("getScanAllowance: corrupt usage counts as zero, object usage accepted", () => {
-  for (const bad of ["not json", "null", "[]", JSON.stringify({ month: "2026-12", count: "x" }),
-    JSON.stringify({ month: "2026-12", count: -3 }), JSON.stringify({ month: "2026-12", count: 1.9 })]) {
-    const a = getScanAllowance("free", bad, DEC);
-    if (bad.includes("1.9")) {
-      assert.equal(a.used, 1);
-      assert.equal(a.allowed, false);
-    } else {
-      assert.equal(a.used, 0);
-      assert.equal(a.allowed, true);
-    }
+test("validateScanInput rejects empty, scheme-less, malformed, and credentialed URLs", () => {
+  for (const bad of ["", "   ", "example.com", "ftp://example.com", "https://", "not a url"]) {
+    assert.equal(validateScanInput(bad).ok, false, `expected rejection for ${JSON.stringify(bad)}`);
+    assert.equal(typeof validateScanInput(bad).message, "string");
   }
-  assert.equal(getScanAllowance("free", { month: "2026-12", count: 1 }, DEC).allowed, false);
+  assert.match(validateScanInput("").message, /enter a website URL/i);
+  assert.match(validateScanInput("example.com").message, /starting with http:\/\/ or https:\/\//i);
+  const creds = validateScanInput("https://user:pass@example.com");
+  assert.equal(creds.ok, false);
+  assert.match(creds.message, /without login details/i);
 });
 
-test("recordScanUsage: increments within the month and resets across months", () => {
-  assert.deepEqual(recordScanUsage(null, DEC), { month: "2026-12", count: 1 });
-  assert.deepEqual(recordScanUsage(USED_DEC, DEC), { month: "2026-12", count: 2 });
-  assert.deepEqual(recordScanUsage(JSON.stringify({ month: "2026-11", count: 4 }), DEC),
-    { month: "2026-12", count: 1 });
+test("validateAuthorization requires checked === true", () => {
+  assert.deepEqual(validateAuthorization(true), { ok: true });
+  for (const value of [false, undefined, null, "true", 1]) {
+    const result = validateAuthorization(value);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /own this site or have permission/i);
+  }
 });
 
-test("getPlanView: Free fresh state", () => {
-  assert.deepEqual(getPlanView("free", null, DEC), {
+test("normalizeApiBase trims trailing slashes and rejects missing/invalid bases", () => {
+  assert.equal(normalizeApiBase("https://api.scout.test/"), "https://api.scout.test");
+  assert.equal(normalizeApiBase("  https://api.scout.test///  "), "https://api.scout.test");
+  assert.equal(normalizeApiBase("https://example.test/base/"), "https://example.test/base");
+  assert.equal(normalizeApiBase(""), "");
+  assert.equal(normalizeApiBase("   "), "");
+  assert.equal(normalizeApiBase(null), "");
+  assert.equal(normalizeApiBase("ftp://api.scout.test"), "");
+  assert.equal(normalizeApiBase("not a url"), "");
+});
+
+test("buildScanRequest sends only {url, authorized: true} with JSON content type", () => {
+  const request = buildScanRequest("https://api.scout.test/", " https://example.com/ ");
+  assert.equal(request.endpoint, "https://api.scout.test/api/scan");
+  assert.equal(request.init.method, "POST");
+  assert.deepEqual(request.init.headers, { "Content-Type": "application/json" });
+  assert.equal(request.init.credentials, "omit");
+  const body = JSON.parse(request.init.body);
+  assert.deepEqual(body, { url: "https://example.com/", authorized: true });
+  assert.deepEqual(Object.keys(body).sort(), ["authorized", "url"]);
+});
+
+test("error mapping produces friendly messages and field targets", () => {
+  assert.match(getScanErrorMessage("TARGET_TLS_INVALID"), /certificate couldn't be verified/i);
+  assert.match(getScanErrorMessage("TARGET_UNREACHABLE"), /couldn't reach that site/i);
+  assert.match(getScanErrorMessage("INVALID_URL"), /public homepage URL/i);
+  assert.match(getScanErrorMessage("AUTHORIZATION_REQUIRED"), /own this site or have permission/i);
+  assert.match(getScanErrorMessage("RATE_LIMITED", "120"), /Too many checks from this network right now\. Try again in about 120 seconds\./);
+  assert.match(getScanErrorMessage("SCANNER_BUSY", "45"), /Scout is busy right now\. Try again in about 45 seconds\./);
+  assert.match(getScanErrorMessage("RATE_LIMITED", null), /Wait a little and try again\./);
+  assert.match(getScanErrorMessage("SCANNER_BUSY", null), /Try again in a moment\./);
+  assert.match(getScanErrorMessage("SOMETHING_ELSE"), /couldn't finish that check/i);
+  assert.equal(getErrorField("INVALID_URL"), "website-url");
+  assert.equal(getErrorField("AUTHORIZATION_REQUIRED"), "scan-authorized");
+  assert.equal(getErrorField("TARGET_TIMEOUT"), null);
+});
+
+test("interpretScanResponse accepts only ok:true results with 12 checks; surfaces safe error codes", () => {
+  const good = interpretScanResponse(200, { ok: true, result: sampleResult() }, null);
+  assert.equal(good.ok, true);
+  assert.equal(good.result.checks.length, 12);
+
+  const short = interpretScanResponse(200, { ok: true, result: { checks: [] } }, null);
+  assert.equal(short.ok, false);
+  assert.equal(short.code, "UNEXPECTED_RESPONSE");
+
+  const notOk = interpretScanResponse(200, { ok: false }, null);
+  assert.equal(notOk.ok, false);
+  assert.equal(notOk.code, "UNEXPECTED_RESPONSE");
+
+  const known = interpretScanResponse(502, { ok: false, error: { code: "TARGET_UNREACHABLE", message: "raw internal text" } }, null);
+  assert.equal(known.ok, false);
+  assert.equal(known.code, "TARGET_UNREACHABLE");
+  assert.match(known.message, /couldn't reach that site/i);
+  assert.equal(known.message.includes("raw internal text"), false);
+
+  const unknown = interpretScanResponse(500, { ok: false, error: { code: "WEIRD_NEW_CODE", message: "boom" } }, null);
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.code, "UNEXPECTED_RESPONSE");
+  assert.match(unknown.message, /unexpected response/i);
+  assert.equal(unknown.message.includes("boom"), false);
+
+  const limited = interpretScanResponse(429, { ok: false, error: { code: "RATE_LIMITED" } }, "60");
+  assert.match(limited.message, /about 60 seconds/);
+});
+
+test("status labels never call a neutral baseline check Passed", () => {
+  assert.equal(normalizeCheckStatus("action"), "action");
+  assert.equal(normalizeCheckStatus("good"), "good");
+  assert.equal(normalizeCheckStatus("neutral"), "neutral");
+  assert.equal(normalizeCheckStatus("unknown-status"), "neutral");
+  assert.equal(statusLabel("neutral"), "No action suggested by this baseline");
+  assert.equal(statusLabel("good"), "Earned baseline credit");
+  assert.equal(statusLabel("action"), "Action suggested");
+  assert.doesNotMatch(statusLabel("neutral"), /passed/i);
+});
+
+test("formatScanTime renders a friendly date/time and handles garbage", () => {
+  assert.match(formatScanTime("2026-12-23T10:13:20.563Z"), /2026/);
+  assert.equal(formatScanTime("not-a-date"), "an unknown time");
+});
+
+test("plan/quota helpers: Free monthly allowance, reset, Pro unlimited, Demo labels", () => {
+  const dec = new Date(2026, 11, 20);
+  const usedDec = JSON.stringify({ month: "2026-12", count: 1 });
+
+  assert.equal(getMonthKey(new Date(2026, 0, 3)), "2026-01");
+  assert.equal(getMonthKey(dec), "2026-12");
+
+  assert.equal(normalizePlan("pro"), "pro");
+  for (const value of ["PRO", "", null, undefined, "free"]) assert.equal(normalizePlan(value), "free");
+
+  assert.deepEqual(getScanAllowance("free", null, dec), {
+    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
+  });
+  const used = getScanAllowance("free", usedDec, dec);
+  assert.equal(used.allowed, false);
+  assert.equal(used.used, 1);
+  assert.equal(used.remaining, 0);
+
+  const lastMonth = JSON.stringify({ month: "2026-11", count: 4 });
+  assert.deepEqual(getScanAllowance("free", lastMonth, dec), {
+    allowed: true, plan: "free", used: 0, limit: 1, remaining: 1, month: "2026-12",
+  });
+
+  const pro = getScanAllowance("pro", JSON.stringify({ month: "2026-12", count: 99 }), dec);
+  assert.equal(pro.allowed, true);
+  assert.equal(pro.plan, "pro");
+  assert.equal(pro.limit, null);
+  assert.equal(pro.remaining, null);
+  assert.equal(pro.used, 99);
+
+  for (const bad of ["not json", "null", "[]", JSON.stringify({ month: "2026-12", count: "x" }),
+    JSON.stringify({ month: "2026-12", count: -3 })]) {
+    const allowance = getScanAllowance("free", bad, dec);
+    assert.equal(allowance.used, 0);
+    assert.equal(allowance.allowed, true);
+  }
+  assert.equal(getScanAllowance("free", { month: "2026-12", count: 1 }, dec).allowed, false);
+
+  assert.deepEqual(recordScanUsage(null, dec), { month: "2026-12", count: 1 });
+  assert.deepEqual(recordScanUsage(usedDec, dec), { month: "2026-12", count: 2 });
+  assert.deepEqual(recordScanUsage(lastMonth, dec), { month: "2026-12", count: 1 });
+
+  assert.deepEqual(getPlanView("free", null, dec), {
     planLine: "Free plan · 1 free scan left this month",
     pricingStatus: "You're on the Free plan — 1 scan per month.",
     upgradeLabel: "Upgrade to Pro (Demo)",
@@ -199,18 +189,10 @@ test("getPlanView: Free fresh state", () => {
     downgradeHidden: true,
     quotaExhausted: false,
   });
-});
-
-test("getPlanView: Free used state", () => {
-  const v = getPlanView("free", USED_DEC, DEC);
-  assert.equal(v.planLine, "Free plan · No free scans left this month");
-  assert.equal(v.quotaExhausted, true);
-  assert.equal(v.upgradeDisabled, false);
-  assert.equal(v.downgradeHidden, true);
-});
-
-test("getPlanView: Pro state", () => {
-  assert.deepEqual(getPlanView("pro", USED_DEC, DEC), {
+  const exhaustedView = getPlanView("free", usedDec, dec);
+  assert.equal(exhaustedView.planLine, "Free plan · No free scans left this month");
+  assert.equal(exhaustedView.quotaExhausted, true);
+  assert.deepEqual(getPlanView("pro", usedDec, dec), {
     planLine: "Pro (Demo) · Unlimited scans",
     pricingStatus: "You're on Pro (Demo) — unlimited scans unlocked on this device.",
     upgradeLabel: "Pro active (Demo)",
@@ -220,184 +202,674 @@ test("getPlanView: Pro state", () => {
   });
 });
 
-const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+/* ============================================================
+   Fake DOM + live scan flows
+   ============================================================ */
 
-function stubElement(id) {
+function makeElement(tag) {
   const listeners = {};
   const attrs = {};
   const classes = new Set();
+  const children = [];
+  let text = "";
   const el = {
-    id,
+    tagName: String(tag || "div").toUpperCase(),
+    id: "",
     value: "",
-    textContent: "",
-    innerHTML: "",
+    checked: false,
     hidden: false,
     disabled: false,
     focused: false,
-    style: { setProperty: () => {} },
+    selected: false,
+    scrolled: false,
+    inert: false,
+    className: "",
+    innerHTML: "",
+    href: "",
+    target: "",
+    rel: "",
+    type: "",
+    offsetWidth: 0,
+    style: { setProperty() {} },
+    children,
     classList: {
-      add: (...names) => names.forEach((n) => classes.add(n)),
-      remove: (...names) => names.forEach((n) => classes.delete(n)),
-      toggle: (name, force) => {
-        const on = force === undefined ? !classes.has(name) : force;
-        if (on) classes.add(name); else classes.delete(name);
+      add(...names) { names.forEach((name) => classes.add(name)); },
+      remove(...names) { names.forEach((name) => classes.delete(name)); },
+      toggle(name, force) {
+        const on = force === undefined ? !classes.has(name) : Boolean(force);
+        if (on) classes.add(name);
+        else classes.delete(name);
         return on;
       },
-      contains: (name) => classes.has(name),
+      contains(name) { return classes.has(name); },
     },
-    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
-    dispatch: (type, event = { preventDefault() {} }) => { (listeners[type] || []).forEach((fn) => fn(event)); },
-    setAttribute: (name, value) => { attrs[name] = String(value); },
-    getAttribute: (name) => (name in attrs ? attrs[name] : null),
-    removeAttribute: (name) => { delete attrs[name]; },
-    focus: () => { el.focused = true; },
-    select: () => {},
-    scrollIntoView: () => {},
-    querySelector: (selector) => (selector === ".btn__label" ? el.label : null),
-    append: () => {},
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    dispatch(type, event = {}) {
+      const ev = { preventDefault() {}, ...event };
+      return (listeners[type] || []).map((fn) => fn(ev));
+    },
+    setAttribute(name, value) {
+      attrs[name] = String(value);
+      if (name === "href") el.href = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
+    },
+    removeAttribute(name) { delete attrs[name]; },
+    focus() { el.focused = true; },
+    select() { el.selected = true; },
+    scrollIntoView() { el.scrolled = true; },
+    append(...nodes) { children.push(...nodes); },
+    querySelector(selector) {
+      return selector === ".btn__label" ? el.label || null : null;
+    },
   };
+  Object.defineProperty(el, "textContent", {
+    get() { return text; },
+    set(value) {
+      children.length = 0;
+      text = value === null || value === undefined ? "" : String(value);
+    },
+  });
   return el;
 }
 
-// Boot app.js against a tiny fake DOM so the submit gate and plan wiring run in Node.
+function textOf(node) {
+  if (node === null || node === undefined) return "";
+  if (typeof node === "string") return node;
+  if (Array.isArray(node.children) && node.children.length > 0) {
+    return node.children.map(textOf).join("");
+  }
+  return node.textContent === undefined ? "" : String(node.textContent);
+}
+
+function findAll(root, predicate, out = []) {
+  if (!root || typeof root !== "object") return out;
+  if (predicate(root)) out.push(root);
+  if (Array.isArray(root.children)) {
+    root.children.forEach((child) => findAll(child, predicate, out));
+  }
+  return out;
+}
+
+function findByClass(root, className) {
+  return findAll(root, (node) => typeof node.className === "string"
+    && node.className.split(/\s+/).includes(className));
+}
+
+function jsonResponse(status, payload, headers = {}) {
+  const lower = {};
+  Object.entries(headers).forEach(([key, value]) => { lower[key.toLowerCase()] = String(value); });
+  return {
+    status,
+    headers: {
+      get(name) {
+        const key = String(name).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(lower, key) ? lower[key] : null;
+      },
+    },
+    async json() { return payload; },
+  };
+}
+
+function sampleResult(overrides = {}) {
+  const checks = [
+    {
+      id: "content-security-policy",
+      title: "Content Security Policy",
+      status: "action",
+      outcome: "csp-not-implemented",
+      summary: "Content Security Policy (CSP) header not implemented.",
+      recommendation: "Implement one, see MDN's Content Security Policy documentation.",
+      evidence: ["No Content-Security-Policy header on the final HTTPS response."],
+      learnMore: "https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/CSP",
+    },
+    {
+      id: "strict-transport-security",
+      title: "Strict Transport Security",
+      status: "good",
+      outcome: "hsts-implemented",
+      summary: "Strict-Transport-Security header present.",
+      recommendation: "",
+      evidence: ["Strict-Transport-Security header present on the HTTPS response."],
+      learnMore: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security",
+    },
+  ];
+  for (let i = 1; i <= 10; i += 1) {
+    checks.push({
+      id: `neutral-${i}`,
+      title: `Neutral check ${i}`,
+      status: "neutral",
+      outcome: `neutral-outcome-${i}`,
+      summary: `Neutral baseline note ${i}.`,
+      recommendation: "",
+      evidence: [`Observed detail ${i}.`],
+      learnMore: "https://developer.mozilla.org/en-US/docs/Web/Security",
+    });
+  }
+  return {
+    target: "https://example.com/",
+    scannedAt: "2026-12-23T10:13:20.563Z",
+    durationMs: 4210,
+    engine: { name: "MDN HTTP Observatory", version: "1.7.2", algorithmVersion: 6 },
+    coverage: { kind: "passive-http-baseline", checksRun: 12 },
+    grade: "B",
+    score: 65,
+    needsAttention: true,
+    checks,
+    ...overrides,
+  };
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
 function bootApp({
+  apiBase = "https://api.scout.test",
+  includeApiMeta = true,
   plan,
   usage,
   writeBlocked = false,
-  url = "https://example.com/search?q=test",
-  withResults = false,
+  url = "https://example.com",
+  authorized = true,
+  fetchImpl = null,
 } = {}) {
   const els = {};
-  const timers = [];
-  const document = {
-    documentElement: { getAttribute: (name) => (name === "data-theme" ? "light" : null), setAttribute: () => {} },
-    getElementById: (id) => (els[id] ||= stubElement(id)),
-    createElement: (tag) => stubElement(tag),
-    createTextNode: (text) => ({ textContent: String(text) }),
-    querySelector: (selector) => {
-      if (selector === 'meta[name="theme-color"]') return document.getElementById("theme-meta");
-      if (selector === ".results") return document.getElementById("results");
-      return null;
-    },
-    querySelectorAll: () => [],
-  };
   const store = {};
   if (plan) store["scout-plan"] = plan;
   if (usage) store["scout-scan-usage"] = usage;
-  document.getElementById("website-url").value = url;
-  document.getElementById("max-pages").value = "3";
-  document.getElementById("scan-depth").value = "medium";
-  document.getElementById("scan-submit").label = stubElement("scan-submit-label");
-  document.getElementById("quota-notice").hidden = true;
-  document.getElementById("downgrade-btn").hidden = true;
+  const timers = [];
+  const requests = [];
 
-  if (withResults) {
-    const results = document.getElementById("results");
-    const children = {
-      ".results__icon": document.getElementById("results-icon"),
-      ".results__title": document.getElementById("results-title"),
-      ".results__message": document.getElementById("results-message"),
-      ".results__items": document.getElementById("results-items"),
-    };
-    results.querySelector = (selector) => children[selector] || null;
+  const doc = {
+    documentElement: {
+      getAttribute: (name) => (name === "data-theme" ? "light" : null),
+      setAttribute: () => {},
+    },
+    getElementById(id) { return (els[id] ||= makeElement("div")); },
+    createElement(tag) { return makeElement(tag); },
+    createTextNode(text) { return { textContent: String(text) }; },
+    querySelector(selector) {
+      if (selector === 'meta[name="scout-api-base"]') {
+        if (!includeApiMeta) return null;
+        return { content: apiBase, getAttribute: (name) => (name === "content" ? apiBase : null) };
+      }
+      if (selector === 'meta[name="theme-color"]') return doc.getElementById("theme-meta");
+      if (selector === ".results") return doc.getElementById("results");
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+
+  doc.getElementById("website-url").value = url;
+  doc.getElementById("scan-authorized").checked = authorized;
+  const label = makeElement("span");
+  label.textContent = "Run security check";
+  doc.getElementById("scan-submit").label = label;
+  for (const hiddenId of [
+    "error-summary", "quota-notice", "scanner-status", "scan-status",
+    "scan-error", "downgrade-btn", "results",
+  ]) {
+    doc.getElementById(hiddenId).hidden = true;
   }
 
-  vm.runInNewContext(appSource, {
-    document,
-    window: { matchMedia: () => ({ matches: false, addEventListener: () => {} }) },
+  const fetchFn = (endpoint, init) => {
+    requests.push({ endpoint, init });
+    if (fetchImpl) return fetchImpl(endpoint, init, requests.length);
+    return Promise.resolve(jsonResponse(200, { ok: true, result: sampleResult() }));
+  };
+
+  const context = {
+    document: doc,
+    window: { matchMedia: () => ({ matches: false, addEventListener() {} }) },
     localStorage: {
-      getItem: (key) => (key in store ? store[key] : null),
+      getItem: (key) => (Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null),
       setItem: (key, value) => {
         if (writeBlocked) throw new Error("storage write blocked");
         store[key] = String(value);
       },
     },
+    fetch: fetchFn,
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
     clearTimeout: () => {},
-    requestAnimationFrame: () => 1,
-    cancelAnimationFrame: () => {},
-    performance: { now: () => 0 },
     URL,
+    Intl,
     console,
     module: { exports: {} },
-  }, { filename: "app.js" });
+  };
+
+  vm.runInNewContext(appSource, context, { filename: "app.js" });
 
   async function runTimers() {
     while (timers.length) {
-      const batch = timers.splice(0);
-      batch.forEach((fn) => fn());
+      timers.splice(0).forEach((fn) => fn());
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
 
-  return { els, store, runTimers };
+  async function flush() {
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  async function submit() {
+    const returned = els["scan-submit"].dispatch("click");
+    const promises = returned.filter((value) => value && typeof value.then === "function");
+    await Promise.all(promises.map((p) => p.catch(() => {})));
+    await flush();
+  }
+
+  return { els, store, doc, requests, timers, runTimers, flush, submit };
 }
 
-test("wiring: Pro scans do not consume the Free monthly allowance", async () => {
-  const { els, store, runTimers } = bootApp({ plan: "pro" });
-  assert.equal(els["plan-status"].textContent, "Pro (Demo) · Unlimited scans");
-  els["scan-submit"].dispatch("click");
-  assert.equal(store["scout-scan-usage"], undefined, "Pro scan must not store Free usage");
-  await runTimers();
-  assert.equal(store["scout-scan-usage"], undefined, "Pro scan must not store Free usage after finishing");
+test("unconfigured backend: submit disabled, honest message, never requests or simulates", async () => {
+  for (const options of [{ apiBase: "" }, { includeApiMeta: false }]) {
+    const b = bootApp(options);
+    assert.equal(b.els["scan-submit"].disabled, true);
+    assert.equal(b.els["scanner-status"].hidden, false);
+    assert.match(b.els["scanner-status"].textContent, /live scanner isn't connected yet/i);
+    await b.submit();
+    assert.equal(b.requests.length, 0);
+    assert.equal(b.store["scout-scan-usage"], undefined);
+    assert.equal(b.els["results"].classList.contains("results--visible"), false);
+    assert.equal(b.els["results-title"].textContent, "");
+  }
+});
 
-  els["downgrade-btn"].dispatch("click");
-  assert.equal(store["scout-plan"], "free");
+test("live scan: sends only url+authorized, shows honest in-flight state, renders evidence, spends one Free scan", async () => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const b = bootApp({ fetchImpl: () => pending });
+  const { els, store, requests } = b;
+
+  assert.equal(els["scanner-status"].hidden, true);
+  assert.equal(els["scan-submit"].disabled, false);
   assert.equal(els["plan-status"].textContent, "Free plan · 1 free scan left this month");
-  assert.equal(els["downgrade-btn"].hidden, true);
-  assert.equal(els["quota-notice"].hidden, true);
-});
 
-test("wiring: a Free scan uses the allowance only after it finishes and an exhausted visitor is blocked with notice focused", async () => {
-  const fresh = bootApp({ plan: "free" });
-  fresh.els["scan-submit"].dispatch("click");
-  assert.match(fresh.els["scan-step"].textContent, /demo/i, "progress should label the scan as a demo");
-  assert.doesNotMatch(fresh.els["scan-step"].textContent, /connecting to your site/i);
-  assert.equal(fresh.store["scout-scan-usage"], undefined, "usage must not be recorded before results finish");
-  await fresh.runTimers();
-  assert.equal(JSON.parse(fresh.store["scout-scan-usage"]).count, 1);
-  assert.equal(fresh.els["plan-status"].textContent, "Free plan · No free scans left this month");
-  assert.equal(fresh.els["quota-notice"].hidden, true);
+  const returned = els["scan-submit"].dispatch("click");
+  const scanPromise = returned[0];
+  await b.flush();
 
-  const used = bootApp({ plan: "free", usage: fresh.store["scout-scan-usage"] });
-  used.els["scan-submit"].dispatch("click");
-  assert.equal(used.els["quota-notice"].hidden, false);
-  assert.equal(used.els["quota-notice"].focused, true);
-  assert.equal(JSON.parse(used.store["scout-scan-usage"]).count, 1, "blocked submit must not increment usage");
-});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].endpoint, "https://api.scout.test/api/scan");
+  assert.equal(requests[0].init.method, "POST");
+  assert.deepEqual({ ...requests[0].init.headers }, { "Content-Type": "application/json" });
+  assert.equal(requests[0].init.credentials, "omit");
+  const sentBody = JSON.parse(requests[0].init.body);
+  assert.deepEqual(sentBody, { url: "https://example.com", authorized: true });
+  assert.deepEqual(Object.keys(sentBody).sort(), ["authorized", "url"]);
 
-test("wiring: Demo Pro upgrade still applies when localStorage writes are blocked", () => {
-  const { els, store } = bootApp({ plan: "free", writeBlocked: true });
-  els["upgrade-monthly"].dispatch("click");
-  assert.equal(store["scout-plan"], "free", "blocked write leaves storage unchanged");
-  assert.equal(els["plan-status"].textContent, "Pro (Demo) · Unlimited scans");
-  assert.equal(els["pricing-status"].textContent, "You're on Pro (Demo) — unlimited scans unlocked on this device.");
-});
+  // In-flight state: disabled button, busy, indeterminate status text, no usage spent yet
+  assert.equal(els["scan-submit"].disabled, true);
+  assert.equal(els["scan-submit"].getAttribute("aria-busy"), "true");
+  assert.equal(els["scan-submit"].label.textContent, "Checking site…");
+  assert.equal(els["scan-status"].hidden, false);
+  assert.equal(els["scan-step"].textContent, "Checking example.com's security headers…");
+  assert.equal(store["scout-scan-usage"], undefined);
+  assert.equal(els["results"].classList.contains("results--visible"), false);
 
-test("wiring: Free scan usage still counts when localStorage writes are blocked", async () => {
-  const { els, store, runTimers } = bootApp({ plan: "free", writeBlocked: true });
-  els["scan-submit"].dispatch("click");
-  await runTimers();
-  assert.equal(store["scout-scan-usage"], undefined, "blocked write leaves storage empty");
+  // Duplicate clicks while in flight are ignored
+  await b.submit();
+  assert.equal(requests.length, 1);
+
+  release(jsonResponse(200, { ok: true, result: sampleResult() }));
+  await scanPromise;
+  await b.flush();
+  await b.runTimers();
+
+  assert.equal(els["scan-submit"].disabled, false);
+  assert.equal(els["scan-submit"].getAttribute("aria-busy"), null);
+  assert.equal(els["scan-submit"].label.textContent, "Run security check");
+  assert.equal(els["scan-status"].hidden, true);
+  assert.equal(JSON.parse(store["scout-scan-usage"]).count, 1);
   assert.equal(els["plan-status"].textContent, "Free plan · No free scans left this month");
 
-  els["scan-submit"].dispatch("click");
-  assert.equal(els["quota-notice"].hidden, false);
-  assert.equal(els["quota-notice"].focused, true);
+  assert.equal(els["results"].classList.contains("results--visible"), true);
+  assert.equal(els["results"].classList.contains("results--issues"), true);
+  assert.equal(els["results-title"].textContent, "Passive check for example.com");
+  assert.equal(els["results-title"].focused, true, "result heading receives focus");
+
+  const metaText = textOf(els["results-meta"]);
+  assert.match(metaText, /Scanned .*2026/);
+  assert.match(metaText, /https:\/\/example\.com\//);
+  assert.match(metaText, /MDN HTTP Observatory 1\.7\.2 \(algorithm 6\)/);
+  assert.match(metaText, /Grade B, 65\/100 \(baseline score\)/);
+  const metaLinks = findAll(els["results-meta"], (node) => node.tagName === "A");
+  assert.equal(metaLinks.length, 1);
+  assert.equal(metaLinks[0].href, "https://developer.mozilla.org/en-US/observatory");
+  assert.equal(metaLinks[0].target, "_blank");
+  assert.equal(metaLinks[0].rel, "noopener noreferrer");
+
+  assert.equal(els["results-actions-title"].textContent, "Action items (1)");
+  assert.equal(els["results-actions"].children.length, 1);
+  assert.equal(els["results-also"].children.length, 11);
+
+  const actionItem = els["results-actions"].children[0];
+  assert.equal(textOf(findByClass(actionItem, "results__label")[0]), "Action suggested");
+  assert.equal(findByClass(actionItem, "results__check-title")[0].textContent, "Content Security Policy");
+  assert.equal(
+    findByClass(actionItem, "results__summary")[0].textContent,
+    "Content Security Policy (CSP) header not implemented."
+  );
+  const guide = findByClass(actionItem, "results__guide")[0];
+  const toggle = findByClass(actionItem, "results__fix")[0];
+  assert.equal(toggle.textContent, "Fix guide");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.getAttribute("aria-controls"), guide.id);
+  assert.equal(guide.inert, true);
+  assert.equal(guide.getAttribute("aria-hidden"), "true");
+  assert.equal(guide.classList.contains("is-open"), false);
+  assert.equal(
+    textOf(findByClass(actionItem, "results__evidence")[0].children[0]),
+    "No Content-Security-Policy header on the final HTTPS response."
+  );
+  assert.equal(
+    findByClass(actionItem, "results__recommendation")[0].textContent,
+    "Implement one, see MDN's Content Security Policy documentation."
+  );
+  const actionLinks = findAll(actionItem, (node) => node.tagName === "A");
+  assert.equal(actionLinks.length, 1);
+  assert.equal(actionLinks[0].href,
+    "https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/CSP");
+  assert.equal(actionLinks[0].target, "_blank");
+  assert.equal(actionLinks[0].rel, "noopener noreferrer");
+
+  toggle.dispatch("click");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(toggle.textContent, "Close guide");
+  assert.equal(guide.inert, false);
+  assert.equal(guide.getAttribute("aria-hidden"), "false");
+  assert.equal(guide.classList.contains("is-open"), true);
+  toggle.dispatch("click");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.textContent, "Fix guide");
+  assert.equal(guide.inert, true);
+
+  const goodItem = els["results-also"].children[0];
+  assert.equal(textOf(findByClass(goodItem, "results__label")[0]), "Earned baseline credit");
+  assert.equal(findByClass(goodItem, "results__fix")[0].textContent, "Details");
+  for (let i = 1; i < els["results-also"].children.length; i += 1) {
+    assert.equal(
+      textOf(findByClass(els["results-also"].children[i], "results__label")[0]),
+      "No action suggested by this baseline"
+    );
+  }
+  assert.doesNotMatch(textOf(els["results"]), /\bPassed\b/i);
+
+  const limits = els["results-limits-text"].textContent;
+  assert.match(limits, /This checked 12 passive HTTP security settings on one page on .*2026.*\./);
+  assert.match(limits, /It did not test for XSS, login problems, input validation, or other pages and subdomains\./);
 });
 
-test("results: clean and issue previews say this is a demo and no live site was scanned", async () => {
-  const clean = bootApp({ plan: "pro", url: "https://example.com", withResults: true });
-  clean.els["scan-submit"].dispatch("click");
-  await clean.runTimers();
-  assert.match(clean.els["results-title"].textContent, /demo/i, "clean title labels the preview");
-  assert.match(clean.els["results-message"].innerHTML, /no live site was scanned/i);
-  assert.doesNotMatch(clean.els["results-title"].textContent, /your site looks clean/i);
+test("failed scans never spend the Free scan, reset loading, and show focused safe errors", async () => {
+  const cases = [
+    {
+      fetchImpl: () => Promise.resolve(jsonResponse(502, {
+        ok: false,
+        error: { code: "TARGET_UNREACHABLE", message: "raw internal detail" },
+      })),
+      expected: /couldn't reach that site/i,
+      leaked: "raw internal detail",
+    },
+    {
+      fetchImpl: () => Promise.resolve(jsonResponse(429, {
+        ok: false,
+        error: { code: "RATE_LIMITED", message: "raw" },
+      }, { "Retry-After": "120" })),
+      expected: /Too many checks from this network right now\. Try again in about 120 seconds\./,
+      leaked: "raw",
+    },
+    {
+      fetchImpl: () => Promise.reject(new Error("network down")),
+      expected: /couldn't reach the live scanner/i,
+      leaked: "network down",
+    },
+    {
+      fetchImpl: () => Promise.resolve(jsonResponse(200, {
+        ok: true,
+        result: { ...sampleResult(), checks: [] },
+      })),
+      expected: /unexpected response/i,
+      leaked: "checks",
+    },
+  ];
 
-  const issues = bootApp({ plan: "pro", url: "https://example.com/search?q=test", withResults: true });
-  issues.els["scan-submit"].dispatch("click");
-  await issues.runTimers();
-  assert.match(issues.els["results-title"].textContent, /demo|example/i, "issue title labels the preview");
-  assert.match(issues.els["results-message"].innerHTML, /no live site was scanned/i);
-  assert.doesNotMatch(issues.els["results-message"].innerHTML, /on your site/i);
+  for (const item of cases) {
+    const b = bootApp({ fetchImpl: item.fetchImpl });
+    await b.submit();
+    const { els, store } = b;
+    assert.equal(b.requests.length, 1);
+    assert.equal(store["scout-scan-usage"], undefined, "failed scan must not consume Free usage");
+    assert.equal(els["plan-status"].textContent, "Free plan · 1 free scan left this month");
+    assert.equal(els["scan-error"].hidden, false);
+    assert.equal(els["scan-error"].focused, true);
+    assert.match(els["scan-error-text"].textContent, item.expected);
+    assert.equal(els["scan-error-text"].textContent.includes(item.leaked), false);
+    assert.equal(els["scan-submit"].disabled, false);
+    assert.equal(els["scan-submit"].getAttribute("aria-busy"), null);
+    assert.equal(els["scan-submit"].label.textContent, "Run security check");
+    assert.equal(els["scan-status"].hidden, true);
+    assert.equal(els["results"].classList.contains("results--visible"), false);
+  }
+});
+
+test("server INVALID_URL and AUTHORIZATION_REQUIRED errors land in the focusable error summary", async () => {
+  const invalid = bootApp({
+    fetchImpl: () => Promise.resolve(jsonResponse(400, {
+      ok: false,
+      error: { code: "INVALID_URL", message: "raw server message" },
+    })),
+  });
+  await invalid.submit();
+  assert.equal(invalid.store["scout-scan-usage"], undefined);
+  assert.equal(invalid.els["error-summary"].hidden, false);
+  assert.equal(invalid.els["error-summary"].focused, true);
+  assert.equal(invalid.els["error-summary-link"].getAttribute("href"), "#website-url");
+  assert.equal(invalid.els["website-url"].getAttribute("aria-invalid"), "true");
+  assert.equal(invalid.els["website-url"].getAttribute("aria-invalid"), "true");
+  assert.equal(invalid.els["url-error"].textContent, invalid.els["error-summary-link"].textContent);
+  assert.match(invalid.els["url-error"].textContent, /public homepage URL/i);
+  assert.equal(invalid.els["url-error"].textContent.includes("raw server message"), false);
+  assert.equal(invalid.els["scan-error"].hidden, true);
+  assert.equal(invalid.els["scan-submit"].disabled, false);
+
+  const auth = bootApp({
+    fetchImpl: () => Promise.resolve(jsonResponse(400, {
+      ok: false,
+      error: { code: "AUTHORIZATION_REQUIRED", message: "raw" },
+    })),
+  });
+  await auth.submit();
+  assert.equal(auth.els["error-summary"].hidden, false);
+  assert.equal(auth.els["error-summary"].focused, true);
+  assert.equal(auth.els["error-summary-link"].getAttribute("href"), "#scan-authorized");
+  assert.equal(auth.els["scan-authorized"].getAttribute("aria-invalid"), "true");
+  assert.match(auth.els["authorization-error"].textContent, /own this site or have permission/i);
+  assert.equal(auth.els["scan-error"].hidden, true);
+
+  // Summary link click moves focus to the referenced field
+  invalid.els["website-url"].focused = false;
+  invalid.els["error-summary-link"].dispatch("click");
+  assert.equal(invalid.els["website-url"].focused, true);
+  auth.els["scan-authorized"].focused = false;
+  auth.els["error-summary-link"].dispatch("click");
+  assert.equal(auth.els["scan-authorized"].focused, true);
+});
+
+test("client validation blocks bad URLs and unchecked authorization with no request", async () => {
+  const bad = bootApp({ url: "example.com" });
+  await bad.submit();
+  assert.equal(bad.requests.length, 0);
+  assert.equal(bad.store["scout-scan-usage"], undefined);
+  assert.equal(bad.els["error-summary"].hidden, false);
+  assert.equal(bad.els["error-summary"].focused, true);
+  assert.equal(bad.els["error-summary-link"].getAttribute("href"), "#website-url");
+  assert.equal(bad.els["website-url"].getAttribute("aria-invalid"), "true");
+  assert.match(bad.els["url-error"].textContent, /starting with http:\/\/ or https:\/\//);
+  assert.equal(bad.els["scan-authorized"].getAttribute("aria-invalid"), null);
+
+  // Editing clears the inline error and hides the summary
+  bad.els["website-url"].value = "https://example.com";
+  bad.els["website-url"].dispatch("input");
+  assert.equal(bad.els["error-summary"].hidden, true);
+  assert.equal(bad.els["website-url"].getAttribute("aria-invalid"), null);
+  assert.equal(bad.els["url-error"].textContent, "");
+
+  const noAuth = bootApp({ authorized: false });
+  await noAuth.submit();
+  assert.equal(noAuth.requests.length, 0);
+  assert.equal(noAuth.store["scout-scan-usage"], undefined);
+  assert.equal(noAuth.els["error-summary"].hidden, false);
+  assert.equal(noAuth.els["error-summary"].focused, true);
+  assert.equal(noAuth.els["error-summary-link"].getAttribute("href"), "#scan-authorized");
+  assert.equal(
+    noAuth.els["error-summary-link"].textContent,
+    "Confirm you own this site or have permission to scan it."
+  );
+  assert.equal(noAuth.els["scan-authorized"].getAttribute("aria-invalid"), "true");
+  assert.equal(
+    noAuth.els["authorization-error"].textContent,
+    "Confirm you own this site or have permission to scan it."
+  );
+
+  // Checking the box clears the authorization error and summary
+  noAuth.els["scan-authorized"].checked = true;
+  noAuth.els["scan-authorized"].dispatch("change");
+  assert.equal(noAuth.els["error-summary"].hidden, true);
+  assert.equal(noAuth.els["scan-authorized"].getAttribute("aria-invalid"), null);
+  assert.equal(noAuth.els["authorization-error"].textContent, "");
+
+  const creds = bootApp({ url: "https://user:pass@example.com" });
+  await creds.submit();
+  assert.equal(creds.requests.length, 0);
+  assert.match(creds.els["url-error"].textContent, /without login details/i);
+});
+
+test("exhausted Free quota blocks submit with a focused notice; Pro (Demo) unlocks locally only", async () => {
+  const used = bootApp({
+    usage: JSON.stringify({ month: currentMonth(), count: 1 }),
+  });
+  await used.submit();
+  assert.equal(used.requests.length, 0);
+  assert.equal(used.els["quota-notice"].hidden, false);
+  assert.equal(used.els["quota-notice"].focused, true);
+  assert.equal(used.els["plan-status"].textContent, "Free plan · No free scans left this month");
+  assert.equal(JSON.parse(used.store["scout-scan-usage"]).count, 1);
+
+  used.els["upgrade-monthly"].dispatch("click");
+  assert.equal(used.store["scout-plan"], "pro");
+  assert.equal(used.els["plan-status"].textContent, "Pro (Demo) · Unlimited scans");
+  assert.equal(used.els["pricing-status"].textContent,
+    "You're on Pro (Demo) — unlimited scans unlocked on this device.");
+  assert.equal(used.els["upgrade-monthly"].disabled, true);
+  assert.equal(used.els["upgrade-monthly"].textContent, "Pro active (Demo)");
+  assert.equal(used.els["quota-notice"].hidden, true);
+  assert.equal(used.els["downgrade-btn"].hidden, false);
+
+  await used.submit();
+  assert.equal(used.requests.length, 1);
+  assert.equal(used.els["results"].classList.contains("results--visible"), true);
+  assert.equal(JSON.parse(used.store["scout-scan-usage"]).count, 1,
+    "Pro scans must not increment the Free usage counter");
+
+  used.els["downgrade-btn"].dispatch("click");
+  assert.equal(used.store["scout-plan"], "free");
+  assert.equal(used.els["downgrade-btn"].hidden, true);
+  assert.equal(used.els["plan-status"].textContent, "Free plan · No free scans left this month");
+  assert.equal(used.els["upgrade-monthly"].disabled, false);
+  await used.submit();
+  assert.equal(used.requests.length, 1, "Free remains exhausted after downgrade");
+  assert.equal(used.els["quota-notice"].hidden, false);
+  assert.equal(used.els["quota-notice"].focused, true);
+});
+
+test("Pro plan never writes Free usage and stays usable when localStorage writes are blocked", async () => {
+  const pro = bootApp({ plan: "pro" });
+  await pro.submit();
+  assert.equal(pro.requests.length, 1);
+  assert.equal(pro.store["scout-scan-usage"], undefined);
+  assert.equal(pro.els["results"].classList.contains("results--visible"), true);
+
+  const blockedPlan = bootApp({ writeBlocked: true });
+  blockedPlan.els["upgrade-monthly"].dispatch("click");
+  assert.equal(blockedPlan.store["scout-plan"], undefined, "blocked write leaves storage unchanged");
+  assert.equal(blockedPlan.els["plan-status"].textContent, "Pro (Demo) · Unlimited scans");
+  assert.equal(blockedPlan.els["pricing-status"].textContent,
+    "You're on Pro (Demo) — unlimited scans unlocked on this device.");
+
+  const blockedUse = bootApp({ writeBlocked: true });
+  await blockedUse.submit();
+  assert.equal(blockedUse.store["scout-scan-usage"], undefined, "blocked write leaves storage empty");
+  assert.equal(blockedUse.els["plan-status"].textContent, "Free plan · No free scans left this month");
+  assert.equal(blockedUse.els["results"].classList.contains("results--visible"), true);
+  await blockedUse.submit();
+  assert.equal(blockedUse.requests.length, 1);
+  assert.equal(blockedUse.els["quota-notice"].hidden, false);
+  assert.equal(blockedUse.els["quota-notice"].focused, true);
+});
+
+test("zero action items: honest heading, plain-text evidence, unsafe links ignored, limits still shown", async () => {
+  const checks = sampleResult().checks.map((check, index) => {
+    if (index === 0) {
+      return {
+        ...check,
+        status: "mystery-status",
+        outcome: "raw-engine-outcome-SECRET",
+        title: "Mystery check",
+        summary: "<img src=x onerror=alert(1)> is shown as text",
+        recommendation: "",
+        evidence: ["Observed <script> text."],
+        learnMore: "javascript:alert(1)",
+      };
+    }
+    return {
+      ...check,
+      status: index % 2 === 1 ? "good" : "neutral",
+      recommendation: "",
+    };
+  });
+  const result = sampleResult({ checks, grade: "A", score: 100, needsAttention: false });
+  const b = bootApp({
+    plan: "pro",
+    fetchImpl: () => Promise.resolve(jsonResponse(200, { ok: true, result })),
+  });
+  await b.submit();
+  const { els, store } = b;
+
+  assert.equal(store["scout-scan-usage"], undefined);
+  assert.equal(els["results"].classList.contains("results--visible"), true);
+  assert.equal(els["results"].classList.contains("results--clean"), true);
+  assert.equal(els["results-title"].textContent, "Passive check for example.com");
+  assert.doesNotMatch(els["results-title"].textContent, /secure|clean|safe/i);
+  assert.equal(els["results-actions-title"].textContent,
+    "No action items in these 12 passive checks");
+  assert.equal(els["results-actions"].children.length, 0);
+  assert.equal(els["results-also"].children.length, 12);
+
+  const allText = textOf(els["results"]);
+  assert.equal(allText.includes("raw-engine-outcome-SECRET"), false);
+  assert.equal(allText.includes("mystery-status"), false);
+  assert.equal(allText.includes("Passed"), false);
+  assert.match(els["results-limits-text"].textContent,
+    /This checked 12 passive HTTP security settings on one page on .*2026.*\./);
+  assert.match(els["results-limits-text"].textContent,
+    /It did not test for XSS, login problems, input validation, or other pages and subdomains\./);
+
+  const links = findAll(els["results-also"], (node) => node.tagName === "A");
+  assert.equal(links.some((link) => String(link.href).startsWith("javascript:")), false);
+  assert.equal(links.length, 11, "unsafe learnMore is omitted; safe MDN links stay");
+
+  const firstItem = els["results-also"].children[0];
+  assert.equal(
+    textOf(findByClass(firstItem, "results__label")[0]),
+    "No action suggested by this baseline"
+  );
+  const summary = findByClass(firstItem, "results__summary")[0];
+  assert.equal(summary.textContent, "<img src=x onerror=alert(1)> is shown as text");
+  assert.equal(summary.innerHTML, "", "summary is written as text, not HTML");
+  const evidence = findByClass(firstItem, "results__evidence")[0];
+  assert.equal(textOf(evidence.children[0]), "Observed <script> text.");
 });

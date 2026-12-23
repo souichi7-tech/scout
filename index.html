@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scout — Website Security Scanner Demo</title>
-  <meta name="description" content="Scout is a friendly demo preview of website security checks for XSS, authentication, and input validation. No live site is contacted.">
+  <title>Scout — Free Passive Website Security Check</title>
+  <meta name="description" content="Scout checks 12 passive HTTP security settings on one page of your website — headers, cookies, redirects, CORS, and script tags — with plain-English evidence and fixes. It does not test for XSS, login problems, or input validation.">
+  <meta name="scout-api-base" content="">
   <meta name="theme-color" content="#f8fafc">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,7 +27,7 @@
   <a class="skip-link" href="#scan">Skip to the scan form</a>
 
   <noscript>
-    <p class="noscript">Enable JavaScript to use the scanner.</p>
+    <p class="noscript">Enable JavaScript to use the live passive scanner.</p>
   </noscript>
 
   <header class="site-header">
@@ -42,7 +43,7 @@
         <nav class="site-nav" aria-label="Main">
           <a class="nav-link" href="#about">How it works</a>
           <a class="nav-link" href="#pricing">Pricing</a>
-          <a class="btn btn--primary btn--small" href="#scan">Try demo</a>
+          <a class="btn btn--primary btn--small" href="#scan">Check a site</a>
         </nav>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Switch to dark theme">
           <svg class="theme-toggle__moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -68,11 +69,11 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero__inner">
         <div class="hero__content">
-          <p class="eyebrow">Free website security check demo</p>
+          <p class="eyebrow">Free passive website security check</p>
           <h1 id="hero-title" class="hero__enter" style="--d: 0">Does your website have <span class="accent">blind spots</span>?</h1>
-          <p class="tagline">Scout is a friendly demo that previews common security issues — XSS, authentication, and input validation — in plain language. No installation required, and no live site is contacted.</p>
+          <p class="tagline">Scout reads your homepage's HTTP response for 12 passive security settings — headers, cookies, redirects, CORS, and script tags — then explains what it saw and how to fix it in plain English. No installation, no account, and results aren't stored.</p>
           <div class="cta-row">
-            <a class="btn btn--primary" id="start-scan" href="#scan">Try Demo Scan</a>
+            <a class="btn btn--primary" id="start-scan" href="#scan">Check a site</a>
             <a class="btn btn--ghost" href="#about">Learn more</a>
           </div>
           <ul class="trust-row">
@@ -91,7 +92,7 @@
           </ul>
         </div>
 
-        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Illustration of Scout's demo security scan">
+        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Illustration of Scout's passive website check">
           <div class="scanner" aria-hidden="true">
             <span class="scanner__ring"></span>
             <span class="scanner__ring scanner__ring--2"></span>
@@ -105,29 +106,30 @@
               </svg>
             </div>
           </div>
-          <p class="visual-text">Demo preview: input-handling checks</p>
+          <p class="visual-text">12 passive checks · one page · real evidence</p>
         </div>
       </div>
     </section>
 
     <section id="about" class="section section--white" aria-labelledby="about-title">
       <div class="wrap">
-        <p class="kicker" data-reveal>About this demo</p>
-        <h2 id="about-title" data-reveal>How Scout works</h2>
-        <p class="section-lead" data-reveal>Scout is a demo preview right now. It shows example findings based on the URL and depth you choose — it never connects to or scans your website.</p>
+        <p class="kicker" data-reveal>How it works</p>
+        <h2 id="about-title" data-reveal>What Scout checks — and what it doesn't</h2>
+        <p class="section-lead" data-reveal>Scout reads your site's public homepage response the way a browser first sees it. It makes a few read-only requests and reports exactly what it observed, with links to MDN for anything worth fixing.</p>
         <div class="grid-two-col">
           <div class="info-card" data-reveal>
             <h3>
               <span class="info-card__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
               </span>
-              What the demo previews
+              What Scout checks
             </h3>
             <ul class="checklist">
-              <li>Reflected input in search forms and URL parameters</li>
-              <li>Comment sections and feedback forms</li>
-              <li>Hardcoded secrets and weak auth patterns</li>
-              <li>SQL injection and command injection risks</li>
+              <li>Security headers like Content-Security-Policy, HSTS, and X-Frame-Options</li>
+              <li>Cookie flags: Secure, HttpOnly, and SameSite</li>
+              <li>Redirect behavior between http:// and https://</li>
+              <li>One CORS preflight response and script integrity attributes</li>
+              <li>All 12 passive checks from MDN HTTP Observatory, with evidence for each</li>
             </ul>
           </div>
           <div class="info-card" data-reveal>
@@ -138,22 +140,31 @@
               What Scout doesn't do
             </h3>
             <ul class="checklist checklist--cross">
-              <li>Contact or scan your live website in this demo</li>
-              <li>Store your website data</li>
-              <li>Run heavy crawlers that overload servers</li>
-              <li>Claim to find every possible vulnerability</li>
-              <li>Require any installation or plugin</li>
+              <li>Test for XSS, broken login/auth problems, SQL injection, or input-validation bugs</li>
+              <li>Crawl other pages, subdomains, or APIs</li>
+              <li>Submit forms, guess passwords, send attack payloads, or run page scripts</li>
+              <li>Store your website data, targets, or results</li>
+              <li>Claim your site is secure — a good baseline result is not proof</li>
             </ul>
           </div>
+        </div>
+        <div class="info-card info-card--wide" id="what-scout-sends" data-reveal>
+          <h3>
+            <span class="info-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg>
+            </span>
+            What a scan sends
+          </h3>
+          <p>Scout reads your site's HTTP and HTTPS homepage, reads <code>/robots.txt</code>, and sends one CORS preflight request. It does not submit forms, guess passwords, or test for XSS. It does not save your target or results.</p>
         </div>
       </div>
     </section>
 
     <section id="scan" class="section section--cream" aria-labelledby="scan-title">
       <div class="wrap">
-        <p class="kicker" data-reveal>Demo scan</p>
-        <h2 id="scan-title" data-reveal>Try a demo scan</h2>
-        <p class="section-lead" data-reveal>Scout does not connect to or scan your website. Enter a valid URL to see example findings based on the URL and scan depth you choose — max pages is not used in this demo.</p>
+        <p class="kicker" data-reveal>Live passive check</p>
+        <h2 id="scan-title" data-reveal>Check a site</h2>
+        <p class="section-lead" data-reveal>Enter a public website's homepage address. Scout checks its HTTP and HTTPS roots, reads /robots.txt, sends one CORS preflight, and reports all 12 passive checks with the evidence it observed.</p>
         <form id="scan-form" class="form" novalidate aria-describedby="form-hint">
           <div class="error-summary" id="error-summary" role="alert" tabindex="-1" hidden>
             <p class="error-summary__title">
@@ -169,51 +180,67 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
               You've used your free scan this month
             </p>
-            <p class="quota-notice__text">Pro (Demo) unlocks unlimited scans on this device — no payment is taken. <a href="#pricing">See Pro plans</a></p>
+            <p class="quota-notice__text">Pro (Demo) unlocks unlimited scans on this device — no payment is taken. The live scanner's own rate limits still apply. <a href="#pricing">See Pro plans</a></p>
+          </div>
+          <div class="scan-error" id="scan-error" role="alert" tabindex="-1" hidden>
+            <p class="scan-error__title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              We couldn't finish that check
+            </p>
+            <p class="scan-error__text" id="scan-error-text"></p>
           </div>
           <div class="field">
             <label for="website-url">Website URL</label>
             <input id="website-url" name="website-url" type="url" placeholder="https://example.com" required autocomplete="url" aria-describedby="url-error form-hint">
             <p id="url-error" class="field__error"></p>
           </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="max-pages">Max pages</label>
-              <input id="max-pages" name="max-pages" type="number" min="1" max="10" value="3" required>
-            </div>
-            <div class="field">
-              <label for="scan-depth">Scan depth</label>
-              <select id="scan-depth" name="scan-depth" required>
-                <option value="quick">Quick (form fields only)</option>
-                <option value="medium" selected>Medium (forms + URLs)</option>
-                <option value="deep">Deep (forms + pages)</option>
-              </select>
-            </div>
+          <div class="field field--checkbox">
+            <label class="checkbox" for="scan-authorized">
+              <input id="scan-authorized" name="scan-authorized" type="checkbox" required aria-describedby="authorization-error">
+              <span>I own this site or have permission to scan it.</span>
+            </label>
+            <p id="authorization-error" class="field__error"></p>
           </div>
           <button type="button" class="btn btn--primary btn--block" id="scan-submit">
-            <span class="btn__label">Run Demo Scan</span>
+            <span class="btn__label">Run security check</span>
           </button>
+          <p class="scanner-status" id="scanner-status" role="status" hidden>The live scanner isn't connected yet. Check back soon.</p>
 
           <div class="scan-status" id="scan-status" role="status" aria-live="polite" hidden>
             <div class="scan-status__track" aria-hidden="true">
-              <div class="scan-status__bar" id="scan-progress"></div>
+              <div class="scan-status__bar"></div>
             </div>
-            <p class="scan-status__text" id="scan-step">Preparing your demo preview…</p>
+            <p class="scan-status__text" id="scan-step">Checking the site's security headers…</p>
           </div>
           <p class="plan-line" id="plan-status" aria-live="polite">Free plan · 1 free scan left this month</p>
         </form>
-        <p class="form-hint" id="form-hint">Enter a valid URL starting with http:// or https://</p>
+        <p class="form-hint" id="form-hint">Enter a public homepage URL starting with http:// or https://. Scout checks the site's main page, not other pages or subdomains.</p>
       </div>
     </section>
 
-    <!-- Results container - hidden by default, shown after demo scan -->
     <section class="results" id="results" aria-labelledby="results-title">
-      <div class="results__icon" aria-hidden="true"></div>
-      <h3 class="results__title" id="results-title" tabindex="-1"></h3>
-      <p class="results__message"></p>
-      <ul class="results__items"></ul>
+      <div class="results__header">
+        <div class="results__icon" id="results-icon" aria-hidden="true"></div>
+        <div>
+          <h3 class="results__title" id="results-title" tabindex="-1"></h3>
+          <p class="results__meta" id="results-meta"></p>
+        </div>
+      </div>
+      <div class="results__group">
+        <h4 class="results__group-title" id="results-actions-title">Action items</h4>
+        <ul class="results__items" id="results-actions"></ul>
+      </div>
+      <div class="results__group">
+        <h4 class="results__group-title" id="results-also-title">Also checked</h4>
+        <ul class="results__items results__items--compact" id="results-also"></ul>
+      </div>
+      <div class="results__limits" id="results-limits" role="note">
+        <h4 class="results__limits-title">What this check covers</h4>
+        <p id="results-limits-text"></p>
+        <p class="results__limits-note">No action items does not mean your site is secure.</p>
+      </div>
       <div class="results__actions">
-        <button type="button" class="btn btn--ghost btn--small" id="rescan">Run another demo scan</button>
+        <button type="button" class="btn btn--ghost btn--small" id="rescan">Check another site</button>
       </div>
     </section>
 
@@ -231,8 +258,8 @@
             <p class="price-card__price"><span class="price-card__amount">$0</span><span class="price-card__unit">forever</span></p>
             <ul class="checklist">
               <li>1 scan per month</li>
-              <li>All scan depths</li>
-              <li>Fix guides with every finding</li>
+              <li>All 12 passive checks</li>
+              <li>Fix guides with every action item</li>
             </ul>
             <a class="btn btn--ghost btn--block" href="#scan">Start free</a>
           </article>
@@ -248,8 +275,8 @@
             <p class="price-card__price"><span class="price-card__amount">$19</span><span class="price-card__unit">/ user / month</span></p>
             <ul class="checklist">
               <li>Unlimited scans</li>
-              <li>All scan depths</li>
-              <li>Fix guides with every finding</li>
+              <li>All 12 passive checks</li>
+              <li>Fix guides with every action item</li>
             </ul>
             <button type="button" class="btn btn--primary btn--block" id="upgrade-monthly">Upgrade to Pro (Demo)</button>
           </article>
@@ -267,8 +294,8 @@
             <p class="price-card__note">Billed yearly — $180 per user / year ($228 if paid monthly)</p>
             <ul class="checklist">
               <li>Unlimited scans</li>
-              <li>All scan depths</li>
-              <li>Fix guides with every finding</li>
+              <li>All 12 passive checks</li>
+              <li>Fix guides with every action item</li>
             </ul>
             <button type="button" class="btn btn--primary btn--block" id="upgrade-yearly">Upgrade to Pro (Demo)</button>
           </article>
@@ -277,7 +304,7 @@
           <p class="pricing__status" id="pricing-status">You're on the Free plan — 1 scan per month.</p>
           <button type="button" class="btn btn--ghost btn--small" id="downgrade-btn" hidden>Switch back to Free</button>
         </div>
-        <p class="pricing__demo-note">Demo mode: upgrades unlock Pro on this device only. No payment is taken, no account needed.</p>
+        <p class="pricing__demo-note">Demo mode: Pro (Demo) upgrades unlock unlimited scans on this device only. No payment is taken and no account is needed. The live scanner's own rate limits apply to every plan.</p>
       </div>
     </section>
 
@@ -307,10 +334,10 @@
       <div class="wrap">
         <div class="cta-band" data-reveal>
           <div class="cta-band__copy">
-            <h2 id="cta-title">Ready to try the demo?</h2>
-            <p>Try a free demo preview in seconds — no installation, no account, and no live site is contacted.</p>
+            <h2 id="cta-title">Ready to check your site?</h2>
+            <p>Run a free passive check in a few seconds — 12 checks on one page, no installation, no account, and no stored results.</p>
           </div>
-          <a class="btn btn--primary" id="cta-scan" href="#scan">Try Demo Scan</a>
+          <a class="btn btn--primary" id="cta-scan" href="#scan">Check a site</a>
         </div>
       </div>
     </section>
@@ -318,10 +345,10 @@
 
   <footer class="site-footer">
     <div class="wrap site-footer__inner">
-      <p>Scout · Free tool for developers and teams</p>
+      <p>Scout · Passive HTTP security check for one page</p>
       <p class="footer-note">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>This is a demo preview, not a real scan. For comprehensive security testing, consult qualified security professionals.</span>
+        <span>Scout reports what it observed in a passive baseline check. It is not a full security audit and does not mean your site is secure. For deeper testing, consult qualified security professionals.</span>
       </p>
     </div>
   </footer>
