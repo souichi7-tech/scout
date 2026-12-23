@@ -36,8 +36,10 @@ test("index.html has the live scan DOM contract app.js expects", () => {
   assert.ok(html.includes("styles.css"));
   assert.ok(html.includes("Plus+Jakarta+Sans"));
   assert.ok(!html.includes("⚠️"), "no emoji used as an icon in markup");
-  assert.ok(html.includes('<meta name="scout-api-base" content="">'),
-    "API base meta tag is present and empty until a backend is deployed");
+  const apiMeta = html.match(/<meta name="scout-api-base" content="([^"]*)">/);
+  assert.ok(apiMeta, "API base meta tag is present");
+  assert.equal(apiMeta[1], "https://scout-backend-2sd4.onrender.com",
+    "API base points at the deployed HTTPS backend");
 });
 
 test("scan form: authorization checkbox, no page/depth controls, honest live copy", () => {
