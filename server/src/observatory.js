@@ -5,6 +5,7 @@ import { analyzeScan } from "@mdn/mdn-http-observatory/src/scanner/index.js";
 import { HTML_TYPES } from "@mdn/mdn-http-observatory/src/types.js";
 import { collectElements, getAttribute } from "@mdn/mdn-http-observatory/src/utils/html-parser.js";
 
+import { baselineSeverity } from "./check-catalog.js";
 import { isAcceptedStatus } from "./fetch.js";
 import { publicUrlForDisplay } from "./url.js";
 
@@ -468,7 +469,7 @@ function finalizeEvidence(items) {
   return evidence.length > 0 ? evidence : ["No extra detail was recorded for this check."];
 }
 
-export function createScoutResult({
+export function createBaselineResult({
   target,
   hostname,
   scannedAt,
@@ -532,8 +533,10 @@ export function createScoutResult({
 
     return {
       id,
+      group: "headers-cookies",
       title,
       status,
+      ...(status === "action" ? { severity: baselineSeverity(id) } : {}),
       outcome: returnedOutcome,
       summary,
       recommendation,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
 
+import { CHECK_ORDER, GROUPS } from "../src/check-catalog.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { ERROR_DEFS, ScanError } from "../src/errors.js";
 import { createGuardedFetcher } from "../src/fetch.js";
@@ -15,7 +16,12 @@ const SAMPLE_RESULT = {
   scannedAt: "2026-12-23T10:00:00.000Z",
   durationMs: 321,
   engine: { name: "MDN HTTP Observatory", version: "1.7.2", algorithmVersion: 6 },
-  coverage: { kind: "passive-http-baseline", checksRun: 12 },
+  coverage: {
+    kind: "read-only-audit",
+    checksRun: 25,
+    groups: GROUPS,
+    mailDomain: "example.com",
+  },
   grade: "B",
   score: 65,
   needsAttention: true,
@@ -35,6 +41,18 @@ const SAMPLE_RESULT = {
 
 function baseConfig(overrides = {}) {
   return { ...DEFAULT_CONFIG, allowedOrigins: [ALLOWED_ORIGIN], ...overrides };
+}
+
+function offlineDeepDependencies() {
+  return {
+    inspectTls: async () => ({
+      certificate: { ok: false, failure: "timeout" },
+      configuration: { ok: false, failure: "timeout" },
+    }),
+    resolveTxt: async () => [],
+    resolveMx: async () => [],
+    resolveCaa: async () => [],
+  };
 }
 
 async function startApp({ config = {}, scan, log, limiter } = {}) {
@@ -734,7 +752,8 @@ test("local fixture scan runs end-to-end through the API with the real engine", 
 
   const app = await startApp({
     config,
-    scan: (target) => runScan(target, { config, fetcher }),
+    scan: (target) =>
+      runScan(target, { config, fetcher, deepAuditDependencies: offlineDeepDependencies() }),
   });
   try {
     const response = await postScan(app.base, {
@@ -751,24 +770,22 @@ test("local fixture scan runs end-to-end through the API with the real engine", 
     assert.equal(result.engine.name, "MDN HTTP Observatory");
     assert.equal(result.engine.version, "1.7.2");
     assert.equal(result.engine.algorithmVersion, 6);
-    assert.deepEqual(result.coverage, { kind: "passive-http-baseline", checksRun: 12 });
-    assert.equal(result.checks.length, 12);
-    assert.deepEqual(
-      result.checks.map((check) => check.id),
-      [
-        "content-security-policy",
-        "cookies",
-        "cross-origin-embedder-policy",
-        "cross-origin-opener-policy",
-        "cross-origin-resource-sharing",
-        "redirection",
-        "referrer-policy",
-        "strict-transport-security",
-        "subresource-integrity",
-        "x-content-type-options",
-        "x-frame-options",
-        "cross-origin-resource-policy",
-      ],
+    assert.deepEqual(result.coverage, {
+      kind: "read-only-audit",
+      checksRun: 25,
+      groups: GROUPS,
+      mailDomain: "fixture.test",
+    });
+    assert.equal(result.checks.length, 25);
+    assert.deepEqual(result.checks.map((check) => check.id), CHECK_ORDER);
+    assert.equal(result.summary.total, 25);
+    assert.equal(
+      result.summary.urgent +
+        result.summary.recommended +
+        result.summary.passed +
+        result.summary.informational +
+        result.summary.notChecked,
+      25,
     );
     assert.equal(typeof result.grade, "string");
     assert.equal(typeof result.score, "number");
@@ -780,6 +797,17 @@ test("local fixture scan runs end-to-end through the API with the real engine", 
     assert.ok(redirection.evidence.includes("HTTPS root connection failed."));
     const cors = result.checks.find((check) => check.id === "cross-origin-resource-sharing");
     assert.ok(cors.evidence.some((item) => item.includes("Access-Control-Allow-Origin: * on the preflight response (status 204).")));
+    const byId = Object.fromEntries(result.checks.map((check) => [check.id, check]));
+    assert.equal(byId["exposed-files"].status, "good");
+    assert.equal(byId["directory-listing"].status, "good");
+    assert.equal(byId["security-txt"].status, "not-checked");
+    assert.equal(byId["permissions-policy"].status, "action");
+    assert.equal(byId["permissions-policy"].severity, "low");
+    assert.equal(byId["tls-certificate"].status, "not-checked");
+    assert.equal(byId.spf.status, "action");
+    assert.equal(byId.spf.severity, "low");
+    assert.equal(byId.caa.status, "action");
+    assert.equal(byId.caa.severity, "low");
 
     const serialized = JSON.stringify(result);
     for (const secret of ["COOKIESECRET", "BODY-SECRET-MARKER"]) {
@@ -797,6 +825,23 @@ test("local fixture scan runs end-to-end through the API with the real engine", 
     assert.equal(preflight.headers["Access-Control-Request-Method"], "GET");
     const robots = received.find((entry) => entry.url === "http://fixture.test/robots.txt");
     assert.ok(robots);
+    for (const probePath of [
+      "/.git/HEAD",
+      "/.env",
+      "/.svn/wc.db",
+      "/backup.sql",
+      "/uploads/",
+      "/backup/",
+    ]) {
+      const probeHit = received.find((entry) => entry.url === `http://fixture.test${probePath}`);
+      assert.ok(probeHit, probePath);
+      assert.equal(probeHit.method, "GET");
+      assert.equal(probeHit.pinned.address, "203.0.113.10");
+    }
+    assert.equal(
+      received.some((entry) => entry.url === "http://fixture.test/.well-known/security.txt"),
+      false,
+    );
   } finally {
     await app.close();
     fixture.closeAllConnections?.();

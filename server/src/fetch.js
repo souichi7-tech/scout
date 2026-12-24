@@ -31,6 +31,9 @@ const KEPT_HEADERS = new Set([
   "access-control-expose-headers",
   "access-control-max-age",
   "set-cookie",
+  "permissions-policy",
+  "server",
+  "x-powered-by",
 ]);
 
 const TLS_CERT_CODE =
@@ -215,7 +218,7 @@ function decoderFor(encoding) {
   return undefined;
 }
 
-function readDecodedBody(source, contentEncoding, maxBytes, signal, makeClockError) {
+function readDecodedBody(source, contentEncoding, maxBytes, signal, makeClockError, { asBuffer = false } = {}) {
   return new Promise((resolve, reject) => {
     const decoders = [];
     let output = source;
@@ -255,11 +258,11 @@ function readDecodedBody(source, contentEncoding, maxBytes, signal, makeClockErr
       for (const stream of streams.reverse()) destroyStream(stream);
     };
 
-    const finish = (value) => {
+    const finish = (raw, truncated) => {
       if (settled) return;
       settled = true;
       cleanup();
-      resolve(value);
+      resolve({ body: asBuffer ? raw : raw.toString("utf8"), truncated });
     };
 
     const fail = (error) => {
@@ -275,16 +278,13 @@ function readDecodedBody(source, contentEncoding, maxBytes, signal, makeClockErr
       const remaining = maxBytes - total;
       if (buffer.length >= remaining) {
         if (remaining > 0) chunks.push(buffer.subarray(0, remaining));
-        finish({
-          body: Buffer.concat(chunks).toString("utf8"),
-          truncated: true,
-        });
+        finish(Buffer.concat(chunks), true);
         return;
       }
       chunks.push(buffer);
       total += buffer.length;
     };
-    const onEnd = () => finish({ body: Buffer.concat(chunks).toString("utf8"), truncated: false });
+    const onEnd = () => finish(Buffer.concat(chunks), false);
     const onError = (error) => {
       if (signal.aborted) fail(makeClockError());
       else if (error instanceof ScanError || error instanceof FetchFailure) fail(error);
@@ -337,7 +337,7 @@ export function createGuardedFetcher(options = {}) {
     return headers;
   }
 
-  async function requestHop(url, { method, extraHeaders = {}, wantHtmlBody, compress, deadlineAt }) {
+  async function requestHop(url, { method, extraHeaders = {}, wantHtmlBody, bodyKind, bodyMaxBytes, compress, deadlineAt }) {
     const hopStart = Date.now();
     if (hopStart >= deadlineAt) throw new ScanError("TARGET_TIMEOUT");
 
@@ -425,14 +425,21 @@ export function createGuardedFetcher(options = {}) {
 
       let body = null;
       let bodyTruncated = false;
-      const readBody = wantHtmlBody && method === "GET" && !isRedirect && isAcceptedStatus(status) && isHtml;
-      if (readBody && stream) {
+      const readMode = bodyKind ?? (wantHtmlBody ? "html" : null);
+      const wantsBody =
+        method === "GET" &&
+        !isRedirect &&
+        Boolean(stream) &&
+        ((readMode === "html" && isAcceptedStatus(status) && isHtml) ||
+          (readMode === "probe" && status >= 200 && status < 300));
+      if (wantsBody) {
         const decoded = await readDecodedBody(
           stream,
           firstHeader(rawHeaders, "content-encoding") || "",
-          config.maxBodyBytes,
+          readMode === "probe" ? bodyMaxBytes : config.maxBodyBytes,
           controller.signal,
           makeClockError,
+          { asBuffer: readMode === "probe" },
         );
         body = decoded.body;
         bodyTruncated = decoded.truncated;
@@ -455,7 +462,7 @@ export function createGuardedFetcher(options = {}) {
     return { scheme, requestedUrl, final: null, history, cookies, failure };
   }
 
-  async function fetchChain(startUrl, { method = "GET", extraHeaders, wantHtmlBody, compress, deadlineAt }) {
+  async function fetchChain(startUrl, { method = "GET", extraHeaders, wantHtmlBody, bodyKind, bodyMaxBytes, compress, deadlineAt }) {
     const scheme = startUrl.protocol.slice(0, -1);
     const requestedUrl = startUrl.href;
     const history = [];
@@ -466,7 +473,7 @@ export function createGuardedFetcher(options = {}) {
     for (;;) {
       let hop;
       try {
-        hop = await requestHop(current, { method, extraHeaders, wantHtmlBody, compress, deadlineAt });
+        hop = await requestHop(current, { method, extraHeaders, wantHtmlBody, bodyKind, bodyMaxBytes, compress, deadlineAt });
       } catch (error) {
         if (error instanceof ScanError) throw error;
         if (error instanceof FetchFailure) {
@@ -518,11 +525,12 @@ export function createGuardedFetcher(options = {}) {
     }
   }
 
+  const probeLimit = Math.min(65_536, config.maxBodyBytes);
   return {
     async fetchRoot(rootUrl, { deadlineAt }) {
       return fetchChain(rootUrl, {
         method: "GET",
-        wantHtmlBody: true,
+        bodyKind: "html",
         compress: true,
         deadlineAt,
       });
@@ -532,8 +540,23 @@ export function createGuardedFetcher(options = {}) {
       return fetchChain(robotsUrl, {
         method: "GET",
         extraHeaders: { Accept: "text/plain,*/*;q=0.8" },
-        wantHtmlBody: false,
+        bodyKind: null,
         compress: false,
+        deadlineAt,
+      });
+    },
+
+    async fetchProbe(probeUrl, { deadlineAt, maxBytes } = {}) {
+      const limit =
+        Number.isInteger(maxBytes) && maxBytes > 0
+          ? Math.min(maxBytes, probeLimit)
+          : probeLimit;
+      return fetchChain(probeUrl, {
+        method: "GET",
+        extraHeaders: { Accept: "*/*" },
+        bodyKind: "probe",
+        bodyMaxBytes: limit,
+        compress: true,
         deadlineAt,
       });
     },
@@ -546,7 +569,7 @@ export function createGuardedFetcher(options = {}) {
             Origin: config.corsOrigin,
             "Access-Control-Request-Method": "GET",
           },
-          wantHtmlBody: false,
+          bodyKind: null,
           compress: false,
           deadlineAt,
         });

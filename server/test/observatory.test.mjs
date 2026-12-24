@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from "../src/config.js";
 import {
   buildEngineRequests,
   CORS_UNCHECKED_OUTCOME,
-  createScoutResult,
+  createBaselineResult,
   htmlToText,
 } from "../src/observatory.js";
 
@@ -72,7 +72,7 @@ function failedRoot(scheme, failure) {
 }
 
 function buildResult({ http, https, cors, robots = null, primaryScheme = "https", target = "https://example.test/" }) {
-  return createScoutResult({
+  return createBaselineResult({
     target,
     hostname: "example.test",
     scannedAt: "2026-12-23T10:13:20.563Z",
@@ -159,6 +159,7 @@ test("strong fixture runs all 12 Observatory checks and maps grade, score, and s
   for (const check of result.checks) {
     assert.equal(typeof check.title, "string");
     assert.ok(check.title.length > 0);
+    assert.equal(check.group, "headers-cookies", check.id);
     assert.ok(["action", "good", "neutral"].includes(check.status), check.id);
     assert.equal(typeof check.outcome, "string");
     assert.ok(check.outcome.length > 0, check.id);
@@ -166,6 +167,11 @@ test("strong fixture runs all 12 Observatory checks and maps grade, score, and s
     assert.ok(check.summary.length > 0, check.id);
     assert.equal(typeof check.recommendation, "string");
     assert.match(check.learnMore, /^https:\/\/developer\.mozilla\.org\/en-US\//);
+    if (check.status === "action") {
+      assert.ok(["critical", "high", "medium", "low"].includes(check.severity), check.id);
+    } else {
+      assert.equal("severity" in check, false, check.id);
+    }
   }
   assertEvidenceBounds(result);
 
@@ -245,9 +251,26 @@ test("status comes from score modifiers, not the engine pass flag", () => {
     assert.equal(checkById(result, id).status, expected, id);
   }
   assert.equal(checkById(result, "content-security-policy").status, "action");
+  assert.equal(checkById(result, "content-security-policy").severity, "high");
+  assert.equal(checkById(result, "content-security-policy").group, "headers-cookies");
   assert.equal(checkById(result, "x-frame-options").status, "action");
+  assert.equal(checkById(result, "x-frame-options").severity, "medium");
   assert.equal(checkById(result, "x-content-type-options").status, "action");
+  assert.equal(checkById(result, "x-content-type-options").severity, "medium");
   assert.equal(checkById(result, "strict-transport-security").status, "action");
+  assert.equal(checkById(result, "strict-transport-security").severity, "medium");
+  for (const id of [
+    "referrer-policy",
+    "cookies",
+    "cross-origin-opener-policy",
+    "cross-origin-embedder-policy",
+    "cross-origin-resource-policy",
+    "subresource-integrity",
+    "cross-origin-resource-sharing",
+    "redirection",
+  ]) {
+    assert.equal("severity" in checkById(result, id), false, id);
+  }
   assert.equal(checkById(result, "referrer-policy").status, "neutral");
   assert.equal(checkById(result, "cookies").status, "neutral");
   assert.equal(checkById(result, "cookies").outcome, "cookies-not-found");
@@ -281,6 +304,8 @@ test("cookie evidence names cookies and flag problems without leaking values or 
   const result = buildResult({ http, https, cors });
   const cookies = checkById(result, "cookies");
   assert.equal(cookies.status, "action");
+  assert.equal(cookies.severity, "high");
+  assert.equal(cookies.group, "headers-cookies");
   const evidence = cookies.evidence.join(" ");
   assert.match(evidence, /Set-Cookie headers set 3 cookies: sessionid, login_session, prefs\./);
   assert.match(evidence, /2 of 3 cookies did not have the Secure flag\./);
@@ -366,6 +391,7 @@ test("CORS universal access with credentials maps to an action with observed hea
   const result = buildResult({ http, https, cors });
   const check = checkById(result, "cross-origin-resource-sharing");
   assert.equal(check.status, "action");
+  assert.equal(check.severity, "high");
   assert.equal(check.outcome, "cross-origin-resource-sharing-implemented-with-universal-access");
   assert.ok(check.evidence.includes(`Access-Control-Allow-Origin: ${DEFAULT_CONFIG.corsOrigin} on the preflight response (status 204).`));
   assert.ok(check.evidence.includes("Access-Control-Allow-Credentials: true."));

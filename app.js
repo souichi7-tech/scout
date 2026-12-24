@@ -1,5 +1,5 @@
 /* ============================================================
-   Scout — Passive website security check. Single page, no build step.
+   Scout — Read-only website security audit. Single page, no build step.
    ============================================================ */
 
 const SCAN_API_PATH = "/api/scan";
@@ -19,7 +19,7 @@ const ERROR_MESSAGES = {
   TARGET_TLS_INVALID:
     "That site's HTTPS certificate couldn't be verified. Fix the certificate and try again.",
   TARGET_RESPONSE_UNSUPPORTED:
-    "The site's main page returned a status Scout can't evaluate in a passive check. Try the address of the page that loads normally.",
+    "The site's main page returned a status Scout can't evaluate in a read-only audit. Try the address of the page that loads normally.",
   TARGET_UNREACHABLE:
     "We couldn't reach that site. Check the address, or try again when the site is available.",
   TARGET_TIMEOUT: "The check took too long and had to stop. Try again in a moment.",
@@ -188,13 +188,22 @@ function getErrorField(code) {
 
 function interpretScanResponse(httpStatus, payload, retryAfter) {
   const result = payload && payload.ok === true ? payload.result : null;
+  const coverage = result && result.coverage;
+  const summary = result && result.summary;
   const usable =
     httpStatus >= 200 &&
     httpStatus < 300 &&
     result &&
     typeof result === "object" &&
     Array.isArray(result.checks) &&
-    result.checks.length === 12;
+    result.checks.length === 25 &&
+    coverage &&
+    typeof coverage === "object" &&
+    coverage.kind === "read-only-audit" &&
+    coverage.checksRun === 25 &&
+    summary &&
+    typeof summary === "object" &&
+    summary.total === 25;
   if (usable) return { ok: true, result };
 
   const code = payload && payload.error && typeof payload.error.code === "string"
@@ -212,14 +221,73 @@ function interpretScanResponse(httpStatus, payload, retryAfter) {
 }
 
 function normalizeCheckStatus(status) {
-  if (status === "action" || status === "good") return status;
+  if (status === "action" || status === "good" || status === "not-checked") return status;
   return "neutral";
 }
 
 function statusLabel(status) {
-  if (status === "action") return "Action suggested";
-  if (status === "good") return "Earned baseline credit";
-  return "No action suggested by this baseline";
+  const normalized = normalizeCheckStatus(status);
+  if (normalized === "action") return "Action suggested";
+  if (normalized === "good") return "No action needed for this check";
+  if (normalized === "not-checked") return "Not checked";
+  return "Informational only";
+}
+
+const SEVERITY_LABELS = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
+
+const SEVERITY_RANK = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+const GROUP_LABELS = {
+  "headers-cookies": "Headers & cookies",
+  tls: "TLS",
+  "dns-email": "DNS & email",
+  "page-content": "Page content",
+  "exposure-hardening": "Exposure & hardening",
+};
+
+function severityKey(value) {
+  const key = String(value || "").toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SEVERITY_LABELS, key) ? key : "";
+}
+
+function severityLabel(value) {
+  const key = severityKey(value);
+  return key ? SEVERITY_LABELS[key] : "";
+}
+
+function groupLabel(value) {
+  const key = String(value || "");
+  return Object.prototype.hasOwnProperty.call(GROUP_LABELS, key) ? GROUP_LABELS[key] : "";
+}
+
+function sortActionChecks(checks) {
+  if (!Array.isArray(checks)) return [];
+  return checks
+    .map((check, index) => ({ check, index }))
+    .sort((a, b) => {
+      const rankA = severityKey(a.check && a.check.severity);
+      const rankB = severityKey(b.check && b.check.severity);
+      const valueA = rankA ? SEVERITY_RANK[rankA] : 4;
+      const valueB = rankB ? SEVERITY_RANK[rankB] : 4;
+      return valueA - valueB || a.index - b.index;
+    })
+    .map((entry) => entry.check);
+}
+
+function formatSummary(summary) {
+  const data = summary && typeof summary === "object" ? summary : {};
+  const count = (value) => (Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
+  return `${count(data.urgent)} urgent · ${count(data.recommended)} recommended · ${count(data.passed)} passed · ${count(data.informational)} informational · ${count(data.notChecked)} not checked (${count(data.total)} checks)`;
 }
 
 function safeHttpsUrl(value) {
@@ -326,6 +394,7 @@ const elements = typeof document !== "undefined" ? {
   resultsIcon: document.getElementById("results-icon"),
   resultsTitle: document.getElementById("results-title"),
   resultsMeta: document.getElementById("results-meta"),
+  resultsSummary: document.getElementById("results-summary"),
   actionsTitle: document.getElementById("results-actions-title"),
   actionsList: document.getElementById("results-actions"),
   alsoList: document.getElementById("results-also"),
@@ -466,7 +535,7 @@ function setLoading(loading, url) {
     } catch {
       // Validation already passed; keep the neutral label if parsing somehow fails
     }
-    elements.scanStep.textContent = `Checking ${host}'s security headers…`;
+    elements.scanStep.textContent = `Running a read-only audit for ${host}…`;
   }
 }
 
@@ -479,8 +548,14 @@ const ICON_ACTIONS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.94-9.14"/><polyline points="22 4 12 14 9 10"/></svg>`;
 const ICON_ALERT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
 const ICON_INFO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+const ICON_NOT_CHECKED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`;
 
-const STATUS_ICONS = { action: ICON_ALERT, good: ICON_CHECK, neutral: ICON_INFO };
+const STATUS_ICONS = {
+  action: ICON_ALERT,
+  good: ICON_CHECK,
+  neutral: ICON_INFO,
+  "not-checked": ICON_NOT_CHECKED,
+};
 
 function svgSpan(icon, className) {
   const span = document.createElement("span");
@@ -536,7 +611,7 @@ function buildCheckDetails(check, guideId) {
     link.href = learnMore;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = "Learn more on MDN (opens in a new tab)";
+    link.textContent = "Learn more (opens in a new tab)";
     learnP.append(link);
     inner.append(learnP);
   }
@@ -579,7 +654,32 @@ function buildCheckItem(check, index, variant) {
   summaryP.className = "results__summary";
   summaryP.textContent = summary;
 
-  main.append(label, heading, summaryP);
+  main.append(label);
+
+  if (isAction) {
+    const severity = severityKey(check.severity);
+    const severityText = severityLabel(severity);
+    const groupText = groupLabel(check.group);
+    if (severityText || groupText) {
+      const tags = document.createElement("div");
+      tags.className = "results__tags";
+      if (severityText) {
+        const pill = document.createElement("span");
+        pill.className = `results__severity results__severity--${severity}`;
+        pill.textContent = severityText;
+        tags.append(pill);
+      }
+      if (groupText) {
+        const group = document.createElement("span");
+        group.className = "results__group-label";
+        group.textContent = groupText;
+        tags.append(group);
+      }
+      main.append(tags);
+    }
+  }
+
+  main.append(heading, summaryP);
 
   const openLabel = isAction ? "Fix guide" : "Details";
   const closeLabel = isAction ? "Close guide" : "Close details";
@@ -619,7 +719,9 @@ function showScanResults(result) {
   if (!elements.results) return;
 
   const checks = result.checks.filter((check) => check && typeof check === "object");
-  const actions = checks.filter((check) => normalizeCheckStatus(check.status) === "action");
+  const actions = sortActionChecks(
+    checks.filter((check) => normalizeCheckStatus(check.status) === "action")
+  );
   const alsoChecked = checks.filter((check) => normalizeCheckStatus(check.status) !== "action");
   const host = displayHost(result.target);
   const timeLabel = formatScanTime(result.scannedAt);
@@ -638,7 +740,10 @@ function showScanResults(result) {
     elements.resultsTitle.className = actions.length > 0
       ? "results__title results__title--issues"
       : "results__title results__title--clean";
-    elements.resultsTitle.textContent = `Passive check for ${host}`;
+    elements.resultsTitle.textContent = `Read-only security audit for ${host}`;
+  }
+  if (elements.resultsSummary) {
+    elements.resultsSummary.textContent = formatSummary(result.summary);
   }
 
   if (elements.resultsMeta) {
@@ -652,7 +757,7 @@ function showScanResults(result) {
     const grade = result.grade ? result.grade : "—";
     const score = Number.isFinite(result.score) ? result.score : "—";
     meta.append(
-      `Scanned ${timeLabel} · ${result.target || host} · ${engineName}${engineVersion}${algorithm} · Grade ${grade}, ${score}/100 (baseline score) · `
+      `Scanned ${timeLabel} · ${result.target || host} · ${engineName}${engineVersion}${algorithm} · Header baseline grade ${grade}, ${score}/100 (12 checks only) · `
     );
     const gradeLink = document.createElement("a");
     gradeLink.href = GRADE_INFO_URL;
@@ -665,7 +770,7 @@ function showScanResults(result) {
   if (elements.actionsTitle) {
     elements.actionsTitle.textContent = actions.length > 0
       ? `Action items (${actions.length})`
-      : "No action items in these 12 passive checks";
+      : "No action items in these 25 read-only checks";
   }
   if (elements.actionsList) {
     elements.actionsList.textContent = "";
@@ -681,7 +786,7 @@ function showScanResults(result) {
   }
   if (elements.limitsText) {
     elements.limitsText.textContent =
-      `This checked 12 passive HTTP security settings on one page on ${timeLabel}. It did not test for XSS, login problems, input validation, or other pages and subdomains.`;
+      `Scanned ${timeLabel}. This read-only audit checked 25 items on the main page and fixed public paths: header baseline, HTTPS certificate and negotiated TLS, DNS/email/CAA records, HTML mixed content/forms/CSP rules, fixed sensitive-file probes, directory listing, security.txt, Permissions-Policy, and Server/X-Powered-By headers. It did not test for XSS, SQL injection, broken login or access control, other pages, subdomains, APIs, JavaScript-rendered content, form submissions, TLS 1.0/1.1 support, DKIM/DNSSEC/MTA-STS, or full file enumeration.`;
   }
 
   scrollToElement(results, "start");
@@ -937,6 +1042,10 @@ if (typeof module !== "undefined" && module.exports) {
     interpretScanResponse,
     normalizeCheckStatus,
     statusLabel,
+    severityLabel,
+    groupLabel,
+    sortActionChecks,
+    formatSummary,
     formatScanTime,
     getMonthKey,
     normalizePlan,

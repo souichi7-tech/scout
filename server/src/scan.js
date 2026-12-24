@@ -1,7 +1,8 @@
 import { DEFAULT_CONFIG } from "./config.js";
+import { buildAuditResult, fallbackDeepAudit, runDeepAudit } from "./deep-audit.js";
 import { ScanError } from "./errors.js";
 import { createGuardedFetcher, isAcceptedStatus } from "./fetch.js";
-import { createScoutResult } from "./observatory.js";
+import { createBaselineResult } from "./observatory.js";
 import { normalizeTargetUrl } from "./url.js";
 
 function rejectedCorsResult(reason) {
@@ -16,7 +17,10 @@ function rejectedCorsResult(reason) {
   };
 }
 
-export async function runScan(rawUrl, { config = DEFAULT_CONFIG, fetcher, now = Date.now } = {}) {
+export async function runScan(
+  rawUrl,
+  { config = DEFAULT_CONFIG, fetcher, now = Date.now, deepAuditDependencies } = {},
+) {
   const normalized = normalizeTargetUrl(rawUrl);
   const startedAt = now();
   const scannedAt = new Date(startedAt).toISOString();
@@ -46,13 +50,23 @@ export async function runScan(rawUrl, { config = DEFAULT_CONFIG, fetcher, now = 
   const primaryFinalUrl = new URL(primary.final.url);
   const robotsUrl = new URL("/robots.txt", primaryFinalUrl.origin);
 
-  // robots.txt and the CORS preflight are best-effort; only the shared deadline is fatal.
-  const [robotsSettled, corsSettled] = await Promise.allSettled([
+  // robots.txt, the CORS preflight, and the deep audit are best-effort;
+  // only the shared deadline is fatal.
+  const [robotsSettled, corsSettled, deepSettled] = await Promise.allSettled([
     guarded.fetchRobots(robotsUrl, { deadlineAt }),
     guarded.fetchCors(new URL(primaryFinalUrl.href), { deadlineAt }),
+    runDeepAudit({
+      hostname: normalized.hostname,
+      primaryFinal: primary.final,
+      primaryScheme,
+      guarded,
+      config,
+      deadlineAt,
+      dependencies: deepAuditDependencies,
+    }),
   ]);
 
-  for (const settled of [robotsSettled, corsSettled]) {
+  for (const settled of [robotsSettled, corsSettled, deepSettled]) {
     if (settled.status === "rejected") {
       const reason = settled.reason;
       if (reason instanceof ScanError && reason.code === "TARGET_TIMEOUT") throw reason;
@@ -61,9 +75,10 @@ export async function runScan(rawUrl, { config = DEFAULT_CONFIG, fetcher, now = 
 
   const robots = robotsSettled.status === "fulfilled" ? robotsSettled.value : null;
   const cors = corsSettled.status === "fulfilled" ? corsSettled.value : rejectedCorsResult(corsSettled.reason);
+  const deep = deepSettled.status === "fulfilled" ? deepSettled.value : fallbackDeepAudit();
 
   const durationMs = Math.max(0, now() - startedAt);
-  return createScoutResult({
+  const baseline = createBaselineResult({
     target: normalized.target,
     hostname: normalized.hostname,
     scannedAt,
@@ -74,5 +89,10 @@ export async function runScan(rawUrl, { config = DEFAULT_CONFIG, fetcher, now = 
     cors,
     robots,
     config,
+  });
+  return buildAuditResult({
+    baseline,
+    deepChecks: deep.checks,
+    mailDomain: deep.mailDomain,
   });
 }

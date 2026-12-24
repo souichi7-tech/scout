@@ -11,7 +11,7 @@ test("index.html has the live scan DOM contract app.js expects", () => {
     "scan-form", "website-url", "url-error", "scan-authorized", "authorization-error",
     "error-summary", "error-summary-link", "scan-submit", "start-scan",
     "scanner-status", "scan-status", "scan-step", "scan-error", "scan-error-text",
-    "results", "results-icon", "results-title", "results-meta",
+    "results", "results-icon", "results-title", "results-meta", "results-summary",
     "results-actions-title", "results-actions", "results-also",
     "results-limits", "results-limits-text", "rescan",
     "cta-scan", "cta-title", "theme-toggle",
@@ -57,20 +57,42 @@ test("scan form: authorization checkbox, no page/depth controls, honest live cop
   assert.ok(!/does not connect to or scan your website/i.test(html));
 });
 
-test("live copy is honest about passive baseline scope and makes no security promises", () => {
-  assert.match(html, /passive/i);
-  assert.match(html, /12 passive/);
+test("live copy explains the 25-check read-only audit and makes no security promises", () => {
+  assert.match(html, /read-only/i);
+  assert.match(html, /25 read-only checks/);
+  assert.match(html, /25 checks/);
+  assert.doesNotMatch(html, /\bpassive\b/i);
   assert.match(html, /MDN HTTP Observatory/);
-  assert.match(html, /does not test for XSS, login problems, or input validation/i);
   assert.match(html, /Test for XSS, broken login\/auth problems, SQL injection, or input-validation bugs/i);
   assert.match(html, /Crawl other pages, subdomains, or APIs/i);
   assert.match(html, /Submit forms, guess passwords, send attack payloads, or run page scripts/i);
   assert.match(html, /reads your site's HTTP and HTTPS homepage/i);
   assert.match(html, /\/robots\.txt/);
   assert.match(html, /one CORS preflight/i);
+
+  const sendsBlock = html.slice(html.indexOf('id="what-scout-sends"'), html.indexOf("</section>", html.indexOf('id="what-scout-sends"')));
+  assert.match(sendsBlock, /SPF, DMARC, CAA, and MX records/i);
+  assert.match(sendsBlock, /TLS handshakes/i);
+  for (const fixedPath of [
+    "/.git/HEAD", "/.env", "/.svn/wc.db", "/backup.sql", "/uploads/", "/backup/",
+    "/.well-known/security.txt",
+  ]) {
+    assert.ok(sendsBlock.includes(fixedPath), `what-a-scan-sends discloses ${fixedPath}`);
+  }
+  assert.match(sendsBlock, /\.git\/config/);
+  assert.match(sendsBlock, /only when .*\.git\/HEAD.* matches/i);
+  assert.match(sendsBlock, /Response bodies and probe results are not stored/i);
+  assert.match(sendsBlock, /forms are never submitted/i);
+
   assert.match(html, /No action items does not mean your site is secure\./);
   assert.ok(html.includes('id="results-limits-text"'));
-  assert.ok(appSource.includes("This checked 12 passive HTTP security settings on one page on"));
+  assert.ok(appSource.includes("This read-only audit checked 25 items on the main page and fixed public paths:"));
+  assert.match(appSource, /It did not test for XSS, SQL injection, broken login or access control, other pages, subdomains, APIs, JavaScript-rendered content, form submissions, TLS 1\.0\/1\.1 support, DKIM\/DNSSEC\/MTA-STS, or full file enumeration\./);
+  assert.ok(appSource.includes("Running a read-only audit for "));
+  assert.ok(appSource.includes("Read-only security audit for "));
+  assert.ok(appSource.includes("No action items in these 25 read-only checks"));
+  assert.ok(!appSource.includes("12 passive"));
+  assert.ok(!/\bpassive\b/i.test(appSource), "frontend code no longer calls checks passive");
   assert.ok(!/Does your website have XSS vulnerabilities/i.test(html),
     "old XSS promise removed from hero");
   assert.ok(!/check for (?:reflective )?XSS vulnerabilities/i.test(html));
@@ -98,7 +120,8 @@ test("pricing: three cards, prices, Save 21%, Demo labels, and browser-only demo
   assert.ok(html.includes("$180") && html.includes("Save 21%"));
   assert.ok(html.includes("1 scan per month"), "Free card limit");
   assert.ok(!html.includes("All scan depths"), "dead depth bullet removed");
-  assert.equal((html.match(/All 12 passive checks/g) || []).length >= 3, true);
+  assert.equal((html.match(/All 25 read-only checks/g) || []).length >= 3, true);
+  assert.equal(html.includes("All 12 passive checks"), false);
   assert.ok(html.includes(">Demo</span>") || html.includes("Demo</span>"));
   assert.equal((html.match(/>Upgrade to Pro \(Demo\)</g) || []).length, 2);
   assert.match(html, /Demo mode: Pro \(Demo\) upgrades unlock unlimited scans on this device only\. No payment is taken and no account is needed\. The live scanner's own rate limits apply to every plan\./);
@@ -130,6 +153,11 @@ test("styles.css defines themes, focus ring, checkbox, errors, indeterminate pro
   assert.ok(css.includes(".scanner-status"), "unconfigured-backend status styles");
   assert.ok(css.includes('input[type="checkbox"]'), "authorization checkbox styles");
   assert.ok(css.includes(".results__evidence"), "evidence list styles");
+  assert.ok(css.includes(".results__counts"), "top-line summary counts styles");
+  assert.ok(css.includes(".results__severity"), "severity pill base styles");
+  assert.ok(css.includes(".results__severity--critical"), "severity pill variants");
+  assert.ok(css.includes(".results__group-label"), "action item group label styles");
+  assert.ok(css.includes(".results__item--not-checked"), "not-checked rows have distinct styling");
   assert.ok(css.includes(".results__limits"), "always-visible limits styles");
   assert.ok(css.includes(".results__meta"), "result metadata styles");
   assert.ok(css.includes("@keyframes scanIndeterminate"), "indeterminate progress animation");
@@ -145,10 +173,15 @@ test("app.js is live-only: no simulator, safe DOM text, focus handling, and no e
   assert.ok(appSource.includes("scanError.focus"), "runtime scan error focuses the status panel");
   assert.ok(appSource.includes('credentials: "omit"'));
   assert.ok(appSource.includes("/api/scan"));
-  assert.ok(appSource.includes("No action suggested by this baseline"));
+  assert.ok(appSource.includes("Not checked"));
+  assert.ok(appSource.includes("No action needed for this check"));
+  assert.ok(appSource.includes("Informational only"));
+  assert.ok(appSource.includes("Learn more (opens in a new tab)"));
+  assert.ok(appSource.includes("Header baseline grade "));
   for (const dead of ["simulateScanURL", "analyzeReflectiveXSS", "analyzeAuthIssues",
-    "analyzeInputValidation", "SCAN_STEPS", "demo preview", "example findings"]) {
-    assert.ok(!appSource.includes(dead), `simulator/demo code left in app.js: ${dead}`);
+    "analyzeInputValidation", "SCAN_STEPS", "demo preview", "example findings",
+    "Earned baseline credit", "No action suggested by this baseline", "Passive check for"]) {
+    assert.ok(!appSource.includes(dead), `stale frontend copy/code left in app.js: ${dead}`);
   }
   for (const match of appSource.matchAll(/\.innerHTML\s*=\s*([^;\n]+)/g)) {
     assert.match(

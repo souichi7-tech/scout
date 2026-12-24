@@ -29,7 +29,7 @@ export const ERROR_DEFS = {
   TARGET_RESPONSE_UNSUPPORTED: {
     status: 422,
     message:
-      "Scout couldn't evaluate the site's homepage response. Its status code or page size is outside the passive check's limits.",
+      "Scout couldn't evaluate the site's homepage response. Its status code or page size is outside the read-only audit's limits.",
   },
   RATE_LIMITED: {
     status: 429,

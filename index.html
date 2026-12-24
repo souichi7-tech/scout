@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scout — Free Passive Website Security Check</title>
-  <meta name="description" content="Scout checks 12 passive HTTP security settings on one page of your website — headers, cookies, redirects, CORS, and script tags — with plain-English evidence and fixes. It does not test for XSS, login problems, or input validation.">
+  <title>Scout — Free Read-Only Website Security Audit</title>
+  <meta name="description" content="Scout runs 25 read-only checks on one page of your website — header baseline, HTTPS/TLS, DNS/email/CAA records, page content, and fixed public-path probes — with plain-English evidence and fixes. It does not test for XSS, broken login/auth, SQL injection, or input-validation bugs.">
   <meta name="scout-api-base" content="https://scout-backend-2sd4.onrender.com">
   <meta name="theme-color" content="#f8fafc">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +27,7 @@
   <a class="skip-link" href="#scan">Skip to the scan form</a>
 
   <noscript>
-    <p class="noscript">Enable JavaScript to use the live passive scanner.</p>
+    <p class="noscript">Enable JavaScript to use the live read-only audit.</p>
   </noscript>
 
   <header class="site-header">
@@ -69,9 +69,9 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero__inner">
         <div class="hero__content">
-          <p class="eyebrow">Free passive website security check</p>
+          <p class="eyebrow">Free read-only website security audit</p>
           <h1 id="hero-title" class="hero__enter" style="--d: 0">Does your website have <span class="accent">blind spots</span>?</h1>
-          <p class="tagline">Scout reads your homepage's HTTP response for 12 passive security settings — headers, cookies, redirects, CORS, and script tags — then explains what it saw and how to fix it in plain English. No installation, no account, and results aren't stored.</p>
+          <p class="tagline">Scout runs 25 read-only checks on your homepage and fixed public paths — headers and cookies, redirects, HTTPS/TLS, DNS/email records, page content, and sensitive-file exposure — then explains what it saw and how to fix it in plain English. No installation, no account, and results aren't stored.</p>
           <div class="cta-row">
             <a class="btn btn--primary" id="start-scan" href="#scan">Check a site</a>
             <a class="btn btn--ghost" href="#about">Learn more</a>
@@ -92,7 +92,7 @@
           </ul>
         </div>
 
-        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Illustration of Scout's passive website check">
+        <div class="hero__visual hero__enter" style="--d: 1" role="img" aria-label="Illustration of Scout's read-only website security audit">
           <div class="scanner" aria-hidden="true">
             <span class="scanner__ring"></span>
             <span class="scanner__ring scanner__ring--2"></span>
@@ -106,7 +106,7 @@
               </svg>
             </div>
           </div>
-          <p class="visual-text">12 passive checks · one page · real evidence</p>
+          <p class="visual-text">25 read-only checks · one page · real evidence</p>
         </div>
       </div>
     </section>
@@ -115,7 +115,7 @@
       <div class="wrap">
         <p class="kicker" data-reveal>How it works</p>
         <h2 id="about-title" data-reveal>What Scout checks — and what it doesn't</h2>
-        <p class="section-lead" data-reveal>Scout reads your site's public homepage response the way a browser first sees it. It makes a few read-only requests and reports exactly what it observed, with links to MDN for anything worth fixing.</p>
+        <p class="section-lead" data-reveal>Scout reads your site's public homepage and a small fixed list of public paths the way a browser first sees them. It makes read-only requests and reports exactly what it observed, with links for anything worth fixing.</p>
         <div class="grid-two-col">
           <div class="info-card" data-reveal>
             <h3>
@@ -127,9 +127,12 @@
             <ul class="checklist">
               <li>Security headers like Content-Security-Policy, HSTS, and X-Frame-Options</li>
               <li>Cookie flags: Secure, HttpOnly, and SameSite</li>
-              <li>Redirect behavior between http:// and https://</li>
-              <li>One CORS preflight response and script integrity attributes</li>
-              <li>All 12 passive checks from MDN HTTP Observatory, with evidence for each</li>
+              <li>Redirect behavior between http:// and https://, one CORS preflight, and script integrity attributes</li>
+              <li>HTTPS certificate and negotiated TLS settings</li>
+              <li>DNS/email records: SPF, DMARC, and CAA</li>
+              <li>Page content: mixed content, forms, and Content-Security-Policy strength</li>
+              <li>Fixed public-path probes: sensitive files, directory listing, security.txt, Permissions-Policy, and Server/X-Powered-By headers</li>
+              <li>All 25 read-only checks explained in plain English; the 12 header-baseline checks come from MDN HTTP Observatory</li>
             </ul>
           </div>
           <div class="info-card" data-reveal>
@@ -143,6 +146,7 @@
               <li>Test for XSS, broken login/auth problems, SQL injection, or input-validation bugs</li>
               <li>Crawl other pages, subdomains, or APIs</li>
               <li>Submit forms, guess passwords, send attack payloads, or run page scripts</li>
+              <li>Check JavaScript-rendered content, TLS 1.0/1.1, DKIM/DNSSEC/MTA-STS, or enumerate every file path</li>
               <li>Store your website data, targets, or results</li>
               <li>Claim your site is secure — a good baseline result is not proof</li>
             </ul>
@@ -155,16 +159,16 @@
             </span>
             What a scan sends
           </h3>
-          <p>Scout reads your site's HTTP and HTTPS homepage, reads <code>/robots.txt</code>, and sends one CORS preflight request. It does not submit forms, guess passwords, or test for XSS. It does not save your target or results.</p>
+          <p>Scout reads your site's HTTP and HTTPS homepage, reads <code>/robots.txt</code>, and sends one CORS preflight request. It also does DNS lookups for SPF, DMARC, CAA, and MX records on the mail domain, makes TLS handshakes to inspect the certificate and negotiated protocol, and sends read-only GET requests to a fixed list of public paths: <code>/.git/HEAD</code>, <code>/.env</code>, <code>/.svn/wc.db</code>, <code>/backup.sql</code>, <code>/uploads/</code>, <code>/backup/</code>, and <code>/.well-known/security.txt</code> (only over HTTPS). It requests <code>/.git/config</code> only when <code>/.git/HEAD</code> matches a Git signature. Response bodies and probe results are not stored, forms are never submitted, and Scout does not guess passwords or test for XSS. It does not save your target or results.</p>
         </div>
       </div>
     </section>
 
     <section id="scan" class="section section--cream" aria-labelledby="scan-title">
       <div class="wrap">
-        <p class="kicker" data-reveal>Live passive check</p>
+        <p class="kicker" data-reveal>Live read-only audit</p>
         <h2 id="scan-title" data-reveal>Check a site</h2>
-        <p class="section-lead" data-reveal>Enter a public website's homepage address. Scout checks its HTTP and HTTPS roots, reads /robots.txt, sends one CORS preflight, and reports all 12 passive checks with the evidence it observed.</p>
+        <p class="section-lead" data-reveal>Enter a public website's homepage address. Scout runs 25 read-only checks on its HTTP and HTTPS roots, DNS records, page content, and fixed public paths, and reports the evidence it observed.</p>
         <form id="scan-form" class="form" novalidate aria-describedby="form-hint">
           <div class="error-summary" id="error-summary" role="alert" tabindex="-1" hidden>
             <p class="error-summary__title">
@@ -210,11 +214,11 @@
             <div class="scan-status__track" aria-hidden="true">
               <div class="scan-status__bar"></div>
             </div>
-            <p class="scan-status__text" id="scan-step">Checking the site's security headers…</p>
+            <p class="scan-status__text" id="scan-step">Running a read-only audit…</p>
           </div>
           <p class="plan-line" id="plan-status" aria-live="polite">Free plan · 1 free scan left this month</p>
         </form>
-        <p class="form-hint" id="form-hint">Enter a public homepage URL starting with http:// or https://. Scout checks the site's main page, not other pages or subdomains.</p>
+        <p class="form-hint" id="form-hint">Enter a public homepage URL starting with http:// or https://. Scout checks the main page and fixed public paths, not other pages or subdomains.</p>
       </div>
     </section>
 
@@ -226,6 +230,7 @@
           <p class="results__meta" id="results-meta"></p>
         </div>
       </div>
+      <p class="results__counts" id="results-summary" aria-live="polite"></p>
       <div class="results__group">
         <h4 class="results__group-title" id="results-actions-title">Action items</h4>
         <ul class="results__items" id="results-actions"></ul>
@@ -235,7 +240,7 @@
         <ul class="results__items results__items--compact" id="results-also"></ul>
       </div>
       <div class="results__limits" id="results-limits" role="note">
-        <h4 class="results__limits-title">What this check covers</h4>
+        <h4 class="results__limits-title">What this read-only audit covers</h4>
         <p id="results-limits-text"></p>
         <p class="results__limits-note">No action items does not mean your site is secure.</p>
       </div>
@@ -258,7 +263,7 @@
             <p class="price-card__price"><span class="price-card__amount">$0</span><span class="price-card__unit">forever</span></p>
             <ul class="checklist">
               <li>1 scan per month</li>
-              <li>All 12 passive checks</li>
+              <li>All 25 read-only checks</li>
               <li>Fix guides with every action item</li>
             </ul>
             <a class="btn btn--ghost btn--block" href="#scan">Start free</a>
@@ -275,7 +280,7 @@
             <p class="price-card__price"><span class="price-card__amount">$19</span><span class="price-card__unit">/ user / month</span></p>
             <ul class="checklist">
               <li>Unlimited scans</li>
-              <li>All 12 passive checks</li>
+              <li>All 25 read-only checks</li>
               <li>Fix guides with every action item</li>
             </ul>
             <button type="button" class="btn btn--primary btn--block" id="upgrade-monthly">Upgrade to Pro (Demo)</button>
@@ -294,7 +299,7 @@
             <p class="price-card__note">Billed yearly — $180 per user / year ($228 if paid monthly)</p>
             <ul class="checklist">
               <li>Unlimited scans</li>
-              <li>All 12 passive checks</li>
+              <li>All 25 read-only checks</li>
               <li>Fix guides with every action item</li>
             </ul>
             <button type="button" class="btn btn--primary btn--block" id="upgrade-yearly">Upgrade to Pro (Demo)</button>
@@ -335,7 +340,7 @@
         <div class="cta-band" data-reveal>
           <div class="cta-band__copy">
             <h2 id="cta-title">Ready to check your site?</h2>
-            <p>Run a free passive check in a few seconds — 12 checks on one page, no installation, no account, and no stored results.</p>
+            <p>Run a free read-only audit in a few seconds — 25 checks on one page, no installation, no account, and no stored results.</p>
           </div>
           <a class="btn btn--primary" id="cta-scan" href="#scan">Check a site</a>
         </div>
@@ -345,10 +350,10 @@
 
   <footer class="site-footer">
     <div class="wrap site-footer__inner">
-      <p>Scout · Passive HTTP security check for one page</p>
+      <p>Scout · Read-only website security audit for one page</p>
       <p class="footer-note">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Scout reports what it observed in a passive baseline check. It is not a full security audit and does not mean your site is secure. For deeper testing, consult qualified security professionals.</span>
+        <span>Scout reports what it observed in a read-only audit. It is not a full security audit and does not mean your site is secure. For deeper testing, consult qualified security professionals.</span>
       </p>
     </div>
   </footer>

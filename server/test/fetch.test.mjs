@@ -561,6 +561,114 @@ test("an untrusted HTTPS certificate fails the whole fetch as TARGET_TLS_INVALID
   );
 });
 
+test("fetchProbe reads a capped binary body and keeps only allowlisted headers", async () => {
+  const binary = Buffer.from([0x00, 0x01, 0x02, 0xfe, 0xff]);
+  let received;
+  await withServer(
+    (req, res) => {
+      received = { method: req.method, url: req.url, headers: req.headers };
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Permissions-Policy": "camera=()",
+        Server: "nginx/1.25.0",
+        "X-Powered-By": "Express",
+        "X-Secret": "should-not-leak",
+      });
+      res.end(binary);
+    },
+    async (port) => {
+      const guarded = fetcher({ port });
+      const url = new URL("http://example.test/binary");
+      const full = await guarded.fetchProbe(url, { deadlineAt: Date.now() + 4000 });
+      assert.equal(full.failure, null);
+      assert.equal(full.final.status, 200);
+      assert.ok(Buffer.isBuffer(full.final.body));
+      assert.deepEqual(full.final.body, binary);
+      assert.equal(full.final.bodyTruncated, false);
+      assert.equal(full.final.headers["permissions-policy"], "camera=()");
+      assert.equal(full.final.headers.server, "nginx/1.25.0");
+      assert.equal(full.final.headers["x-powered-by"], "Express");
+      assert.equal(full.final.headers["x-secret"], undefined);
+      assert.equal(received.method, "GET");
+      assert.equal(received.url, "/binary");
+      assert.equal(received.headers.accept, "*/*");
+      assert.equal(received.headers.cookie, undefined);
+      assert.equal(received.headers.authorization, undefined);
+
+      const capped = await guarded.fetchProbe(url, { deadlineAt: Date.now() + 4000, maxBytes: 4 });
+      assert.ok(Buffer.isBuffer(capped.final.body));
+      assert.deepEqual(capped.final.body, binary.subarray(0, 4));
+      assert.equal(capped.final.bodyTruncated, true);
+    },
+  );
+});
+
+test("fetchProbe skips error bodies, follows safe redirects, and blocks private redirects", async () => {
+  let secretHits = 0;
+  await withServer(
+    (req, res) => {
+      if (req.url === "/forbidden") {
+        res.writeHead(403, { "Content-Type": "text/plain" });
+        res.end("hidden-body");
+        return;
+      }
+      if (req.url === "/redirect") {
+        res.writeHead(302, { Location: "/final" });
+        res.end("redirect-body");
+        return;
+      }
+      if (req.url === "/private") {
+        res.writeHead(302, { Location: "http://127.0.0.1/secret" });
+        res.end();
+        return;
+      }
+      if (req.url === "/secret") {
+        secretHits += 1;
+        res.end("should never be fetched");
+        return;
+      }
+      if (req.url === "/final") {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("final-body");
+        return;
+      }
+      res.writeHead(404);
+      res.end("missing");
+    },
+    async (port) => {
+      const guarded = fetcher({ port });
+      const forbidden = await guarded.fetchProbe(new URL("http://example.test/forbidden"), {
+        deadlineAt: Date.now() + 4000,
+      });
+      assert.equal(forbidden.final.status, 403);
+      assert.equal(forbidden.final.body, null);
+
+      const redirected = await guarded.fetchProbe(new URL("http://example.test/redirect"), {
+        deadlineAt: Date.now() + 4000,
+      });
+      assert.equal(redirected.final.status, 200);
+      assert.equal(redirected.final.url, "http://example.test/final");
+      assert.deepEqual(redirected.final.body.toString("utf8"), "final-body");
+      assert.deepEqual(redirected.history.map((hop) => hop.status), [302, 200]);
+
+      const blocked = await guarded.fetchProbe(new URL("http://example.test/private"), {
+        deadlineAt: Date.now() + 4000,
+      });
+      assert.equal(blocked.final, null);
+      assert.equal(blocked.failure.kind, "blocked");
+      assert.equal(secretHits, 0);
+    },
+  );
+});
+
+test("fetchProbe propagates a whole-scan deadline as TARGET_TIMEOUT", async () => {
+  const guarded = fetcher({ port: 1 });
+  await assert.rejects(
+    guarded.fetchProbe(new URL("http://example.test/late"), { deadlineAt: Date.now() - 1 }),
+    (error) => error?.name === "ScanError" && error.code === "TARGET_TIMEOUT",
+  );
+});
+
 test("TLS certificate errors are recognised through wrapped causes and helper predicates", () => {
   assert.equal(isTlsCertError({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" }), true);
   assert.equal(isTlsCertError({ code: "SELF_SIGNED_CERT_IN_CHAIN" }), true);
